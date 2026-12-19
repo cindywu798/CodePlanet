@@ -36,19 +36,17 @@
 
 仓库内置 [`WebPreview/index.html`](WebPreview/index.html)，直接在浏览器打开即可体验完整的 1–6 年级 36 关积木/Python 双屏闯关、自由创作工坊、AI 分类训练实验室、每日一题、Debug 捉虫营与机器宠比特装扮系统。
 
-## 通过 Xcode Cloud 直出 TestFlight（无需 Mac）
+## 全自动构建与上传 TestFlight（GitHub Actions · 免 Mac · 免 Xcode Cloud）
 
-1. 在 [Apple Developer Identifiers](https://developer.apple.com/account/resources/identifiers/list) 注册 App ID：`com.cindy.CodePlanet`。
-2. 在 [App Store Connect](https://appstoreconnect.apple.com) 新建 iOS App，选择上述 Bundle ID（`com.cindy.CodePlanet`）。
-3. 进入该 App 的 **Xcode Cloud** 标签页，点击 **Get Started**，授权并绑定本 GitHub 仓库（`cindywu798/CodePlanet`）。
-4. 在 Workflow 配置中确认：
-   - **Scheme**: `CodePlanet`
-   - **Action**: `Archive - iOS`（Deployment Preparation 选择 **TestFlight and App Store**）
-   - **Post-Actions**: 添加 **TestFlight Internal Testing**，选中内部测试组。
-5. 点击 **Start Build**，云端归档完成后即可在 iPhone / iPad 的 **TestFlight** 中直接安装体验！
+本仓库已内置 [`.github/workflows/testflight.yml`](.github/workflows/testflight.yml)、[`ExportOptions.plist`](ExportOptions.plist) 与 [`scripts/asc_helper.py`](scripts/asc_helper.py)，采用 **GitHub Actions (`macos-15`) + Apple Cloud Signing**（无需 `.p12` 证书与描述文件）：
 
-## 通过 Mac 的 Xcode 本地运行或打包
+- **Bundle ID 已自动注册**：`com.cindy.CodePlanet` 已通过 App Store Connect API 注册完毕。
+- **首次建 App（仅需 15 秒，Apple API 限制）**：
+  1. 打开 [App Store Connect → Apps](https://appstoreconnect.apple.com/apps) 点击 **+ → New App**。
+  2. 平台选 **iOS**，名称填 **码趣星**，Bundle ID 直接选中已自动注册的 `com.cindy.CodePlanet`，SKU 填 `codeplanet`，点击 **Create**。
+  3. 前往本仓库 **Actions → Build & Deploy to TestFlight** 点击 **Run workflow**（或之后任意 `git push main`），即可全自动完成 Release 编译、Cloud Signing 签名、递增 Build 号、上传 TestFlight 并开启内部测试！
+
+## 通过 Mac 的 Xcode 本地运行
 
 1. 克隆本仓库并用 Xcode 15+ 打开 `CodePlanet.xcodeproj`。
-2. 在 **Signing & Capabilities** 中确认你的 Apple Developer Team。
-3. 选择 iPhone / iPad 模拟器运行，或选择 **Any iOS Device (arm64)** 点击 **Product → Archive** 上传 TestFlight。
+2. 选择 iPhone / iPad 模拟器或真机运行即可。
