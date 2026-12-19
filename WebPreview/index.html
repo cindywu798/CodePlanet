@@ -1,0 +1,1933 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>码趣星 · CodePlanet — 小学 1–6 年级编程大冒险 (iOS 交互预览)</title>
+  <script src="https://www.gstatic.com/antigravity/web/dev/tailwindcss.min.js"></script>
+  <style>
+    * { -webkit-tap-highlight-color: transparent; box-sizing: border-box; }
+    body {
+      background: var(--background, #eaf2fb);
+      color: #1e293b;
+      font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Rounded Mplus 1c", sans-serif;
+    }
+    .chunky { transition: transform 0.08s ease, filter 0.1s ease; }
+    .chunky:active:not(:disabled) { transform: translateY(3px); }
+    @keyframes botFloat { 0%, 100% { transform: translateY(0px); } 50% { transform: translateY(-4px); } }
+    .bot-float { animation: botFloat 2.2s ease-in-out infinite; }
+    .no-scrollbar::-webkit-scrollbar { display: none; }
+    .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
+    .code-font { font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace; }
+  </style>
+</head>
+<body class="min-h-screen flex flex-col items-center justify-start py-3 px-2 sm:py-5">
+
+  <!-- iPhone-Proportioned Responsive App Shell -->
+  <div id="appShell" class="w-full max-w-[440px] bg-[#F4F7FC] rounded-[34px] border-4 border-slate-800/90 shadow-2xl overflow-hidden flex flex-col" style="height: min(860px, calc(100vh - 24px)); min-height: 640px;">
+    <!-- iOS Status Bar -->
+    <div class="bg-white/95 pt-2 pb-1 px-5 flex items-center justify-between text-xs font-bold text-slate-700 select-none shrink-0">
+      <span id="clockLabel">9:41</span>
+      <div class="w-24 h-5 bg-slate-900 rounded-full flex items-center justify-end pr-2">
+        <span class="w-2 h-2 rounded-full bg-sky-400"></span>
+      </div>
+      <div class="flex items-center gap-1.5 text-[11px]">
+        <span>5G</span>
+        <span class="px-1 py-0.5 rounded bg-slate-900 text-white text-[10px] leading-none">100</span>
+      </div>
+    </div>
+
+    <!-- Active Screen -->
+    <div id="screenRoot" class="flex-1 overflow-hidden flex flex-col relative bg-[#F4F7FC]"></div>
+
+    <!-- 5-Tab iOS Bottom Bar -->
+    <nav id="tabBar" class="bg-white border-t border-slate-200 px-1.5 pt-2 pb-2.5 grid grid-cols-5 gap-1 shrink-0 select-none"></nav>
+  </div>
+
+  <!-- Modal Layer -->
+  <div id="modalLayer" class="fixed inset-0 z-50 hidden items-center justify-center bg-slate-900/55 backdrop-blur-[2px] p-3"></div>
+  <!-- Toast -->
+  <div id="toastEl" class="fixed bottom-6 left-1/2 -translate-x-1/2 z-[60] hidden bg-slate-900/95 text-white text-xs font-bold px-4 py-2.5 rounded-full shadow-lg"></div>
+
+<script>
+(() => {
+  // =========================================================
+  // 1. WEB AUDIO SYNTHESIZER (mirrors SoundManager.swift)
+  // =========================================================
+  const Sound = (() => {
+    let ctx = null;
+    function getCtx() {
+      if (!ctx) {
+        const AC = window.AudioContext || window.webkitAudioContext;
+        if (AC) ctx = new AC();
+      }
+      if (ctx && ctx.state === 'suspended') ctx.resume();
+      return ctx;
+    }
+    function tone(f1, f2, dur, vol = 0.12, delay = 0) {
+      if (!state.soundEnabled) return;
+      const c = getCtx();
+      if (!c) return;
+      const now = c.currentTime + delay;
+      const osc = c.createOscillator();
+      const g = c.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(f1, now);
+      osc.frequency.linearRampToValueAtTime(f2, now + dur);
+      g.gain.setValueAtTime(0.001, now);
+      g.gain.linearRampToValueAtTime(vol, now + 0.012);
+      g.gain.exponentialRampToValueAtTime(0.001, now + dur);
+      osc.connect(g); g.connect(c.destination);
+      osc.start(now); osc.stop(now + dur + 0.02);
+    }
+    return {
+      tap: () => tone(500, 680, 0.05, 0.08),
+      snap: () => tone(420, 740, 0.065, 0.11),
+      step: () => tone(380, 470, 0.055, 0.07),
+      jump: () => tone(320, 780, 0.12, 0.11),
+      gem: () => { tone(784, 1046, 0.09, 0.12, 0); tone(1174, 1568, 0.13, 0.12, 0.06); },
+      sw: () => tone(540, 860, 0.08, 0.12),
+      portal: () => tone(620, 1380, 0.15, 0.11),
+      err: () => tone(300, 190, 0.18, 0.11),
+      coin: () => { tone(880, 1320, 0.09, 0.10, 0); tone(1174, 1568, 0.14, 0.10, 0.07); },
+      pet: () => { tone(660, 980, 0.09, 0.10, 0); tone(820, 1180, 0.11, 0.10, 0.085); },
+      victory: () => [523.25, 659.25, 783.99, 1046.5].forEach((f, i) => tone(f, f * 1.01, 0.22, 0.12, i * 0.09)),
+    };
+  })();
+
+  // =========================================================
+  // 2. DATA & VERIFIED CURRICULUM (36 Levels + 6 Debug + 7 Daily + 3 AI Labs + 12 Sprint)
+  // =========================================================
+  const DIRS = [[-1, 0], [0, 1], [1, 0], [0, -1]];
+  const DIR_ANGLES = [-90, 0, 90, 180];
+  const DIR_LABELS = { zh: ['向上', '向右', '向下', '向左'], en: ['Up', 'Right', 'Down', 'Left'] };
+  const TILE_MAP = { '.': 'empty', '#': 'wall', '~': 'water', '*': 'gem', 'S': 'switchTile', 'D': 'gate', 'P': 'portal', 'G': 'goal' };
+
+  const GRADES = [
+    { id: 1, zh: '一年级', en: 'Grade 1', planetZh: '启蒙指令星', planetEn: 'Icon Trail Planet', sumZh: '图标顺序 · 转向跳跃 · 找 Bug', sumEn: 'Icon steps · Jump · First Bugs', hex: '#22C55E', deep: '#159A45', soft: '#EAFDF0', icon: '✨' },
+    { id: 2, zh: '二年级', en: 'Grade 2', planetZh: '循环魔法星', planetEn: 'Loop Magic Planet', sumZh: '重复循环 · 规律提炼 · 开关机关', sumEn: 'Repeat loops · Patterns · Switches', hex: '#FF8A2B', deep: '#D6640E', soft: '#FFF3E6', icon: '🔁' },
+    { id: 3, zh: '三年级', en: 'Grade 3', planetZh: '条件判断星', planetEn: 'Logic Gate Planet', sumZh: '如果/否则 · 传感器 · 传送门', sumEn: 'If / Else · Sensors · Portals', hex: '#2589FF', deep: '#1562C2', soft: '#EAF4FF', icon: '🔀' },
+    { id: 4, zh: '四年级', en: 'Grade 4', planetZh: '函数工坊星', planetEn: 'Function Forge Planet', sumZh: '自定义函数 F1 · 代码复用 · 调试', sumEn: 'Custom Functions · Reuse · Debug', hex: '#EC4899', deep: '#BE185D', soft: '#FDF0F7', icon: '🪄' },
+    { id: 5, zh: '五年级', en: 'Grade 5', planetZh: '双语代码星', planetEn: 'Python Bridge Planet', sumZh: 'Python 双视图 · While · 嵌套循环', sumEn: 'Python Dual-View · While · Nested', hex: '#8B5CF6', deep: '#6736C9', soft: '#F3EEFF', icon: '🐍' },
+    { id: 6, zh: '六年级', en: 'Grade 6', planetZh: 'AI 未来星', planetEn: 'AI Future Planet', sumZh: '自主避障算法 · AI 训练实验室', sumEn: 'Autonomous Logic · AI Mini-Lab', hex: '#0EA5E9', deep: '#0379B0', soft: '#E6F8FF', icon: '🤖' },
+  ];
+
+  const BLOCK_META = {
+    moveForward:     { zh: '前进', en: 'Move', fullZh: '向前走 1 步', fullEn: 'Move Forward', icon: '⬆️', hex: '#2589FF', deep: '#1664C8', container: false },
+    turnLeft:        { zh: '左转', en: 'Left', fullZh: '向左转 90°', fullEn: 'Turn Left', icon: '↩️', hex: '#0EA5E9', deep: '#0379B0', container: false },
+    turnRight:       { zh: '右转', en: 'Right', fullZh: '向右转 90°', fullEn: 'Turn Right', icon: '↪️', hex: '#0EA5E9', deep: '#0379B0', container: false },
+    jump:            { zh: '跳跃', en: 'Jump', fullZh: '向前跳 2 格', fullEn: 'Jump Over', icon: '🦘', hex: '#14B8A6', deep: '#0D8A7B', container: false },
+    toggleSwitch:    { zh: '开关', en: 'Toggle', fullZh: '切换机关开关', fullEn: 'Toggle Switch', icon: '⚡', hex: '#F59E0B', deep: '#C97A06', container: false },
+    repeatTimes:     { zh: '重复', en: 'Repeat', fullZh: '重复执行', fullEn: 'Repeat', icon: '🔁', hex: '#FF7A2F', deep: '#D45A12', container: true },
+    whileNotGoal:    { zh: '直到终点', en: 'While', fullZh: '循环直到终点', fullEn: 'While Not Goal', icon: '♾️', hex: '#8B5CF6', deep: '#6D3CD6', container: true },
+    ifCondition:     { zh: '如果', en: 'If', fullZh: '如果', fullEn: 'If', icon: '🌿', hex: '#22C55E', deep: '#169947', container: true },
+    ifElseCondition: { zh: '如果/否则', en: 'If/Else', fullZh: '如果', fullEn: 'If', icon: '🔀', hex: '#22C55E', deep: '#169947', container: true, hasElse: true },
+    callFunction:    { zh: '调用 F1', en: 'Call F1', fullZh: '运行函数 F1', fullEn: 'Call Function F1', icon: '🪄', hex: '#EC4899', deep: '#BE185D', container: false },
+  };
+  const ALL_BLOCKS = Object.keys(BLOCK_META);
+
+  const SENSORS = [
+    { id: 'wallAhead', zh: '前方有障碍', en: 'Wall Ahead', py: 'is_wall_ahead()', sw: 'isWallAhead()' },
+    { id: 'waterAhead', zh: '前方有小河', en: 'Water Ahead', py: 'is_water_ahead()', sw: 'isWaterAhead()' },
+    { id: 'onSwitch', zh: '脚下有开关', en: 'On Switch', py: 'is_on_switch()', sw: 'isOnSwitch()' },
+    { id: 'gemAhead', zh: '前方有星晶', en: 'Gem Ahead', py: 'is_gem_ahead()', sw: 'isGemAhead()' },
+    { id: 'pathClear', zh: '前方畅通', en: 'Path Clear', py: 'is_path_clear()', sw: 'isPathClear()' },
+  ];
+
+  let uidCounter = 1;
+  const uid = () => 'b' + (uidCounter++);
+  const mkB = (kind, opts = {}) => ({
+    id: uid(), kind,
+    repeatCount: opts.repeatCount || 3,
+    condition: opts.condition || 'wallAhead',
+    children: opts.children || [],
+    elseChildren: opts.elseChildren || [],
+  });
+
+  function parseGrid(lines) {
+    return lines.map(row => [...row].map(ch => TILE_MAP[ch] || 'empty'));
+  }
+  function cloneBlocks(list) {
+    return (list || []).map(b => ({
+      id: uid(), kind: b.kind, repeatCount: b.repeatCount, condition: b.condition,
+      children: cloneBlocks(b.children), elseChildren: cloneBlocks(b.elseChildren)
+    }));
+  }
+
+  const UNITS = [
+    // GRADE 1
+    {
+      id: 'g1_u1', grade: 1, unitIndex: 1, titleZh: '方向小侦探', titleEn: 'Direction Explorer', subZh: '顺序执行 · 前进与左右转弯', subEn: 'Sequences · Move & Turn', icon: '🧭',
+      levels: [
+        { id: 'g1_u1_s1', grade: 1, kind: 'explore', titleZh: '直线出发', titleEn: 'First Steps', tagZh: '顺序执行', tagEn: 'Sequence', objZh: '收集星晶，走到终点旗帜！', objEn: 'Grab the crystal and reach the goal!', hintZh: '连续放 3 个「前进」积木！', hintEn: 'Snap 3 Move Forward blocks!', ascii: ['#####','#..*G','#####'], allowed: ['moveForward'], par: 3 },
+        { id: 'g1_u1_s2', grade: 1, kind: 'challenge', titleZh: '右转拾星', titleEn: 'First Corner', tagZh: '转向指令', tagEn: 'Turning', objZh: '拿到角落里的星晶后向右转，抵达终点！', objEn: 'Collect the gem, turn right, and reach the goal!', hintZh: '前进×2 → 右转 → 前进×2。', hintEn: 'Move×2 → Right → Move×2.', ascii: ['#####','#..*#','###.#','###G#','#####'], allowed: ['moveForward','turnLeft','turnRight'], par: 5 },
+        { id: 'g1_u1_s3', grade: 1, kind: 'boss', titleZh: '绕开陨石', titleEn: 'Asteroid Detour', tagZh: '路径规划', tagEn: 'Pathing', objZh: '绕过陨石障碍，收集 2 颗星晶并抵达终点！', objEn: 'Steer around meteors and collect both gems!', hintZh: '前进 → 右转 → 前进×2 → 左转 → 前进×2。', hintEn: 'Move → Right → Move×2 → Left → Move×2.', ascii: ['#####','#.*##','##.##','#..*G','#####'], allowed: ['moveForward','turnLeft','turnRight'], par: 7 },
+      ]
+    },
+    {
+      id: 'g1_u2', grade: 1, unitIndex: 2, titleZh: '魔法跳跃与捉虫', titleEn: 'Magic Jump & First Bug', subZh: '跨越小河 · 认识什么是 Bug', subEn: 'Leap Water · Spot Your First Bug', icon: '🐞',
+      levels: [
+        { id: 'g1_u2_s1', grade: 1, kind: 'explore', titleZh: '飞跃小河', titleEn: 'Leap the Stream', tagZh: '跳跃指令', tagEn: 'Jump', objZh: '用「跳跃」跨过能量小河，拿下星晶直达终点！', objEn: 'Use Jump to hop the stream and reach the goal!', hintZh: '跳跃 → 前进 → 前进。', hintEn: 'Jump → Move → Move.', ascii: ['#######','#.~.*G#','#######'], allowed: ['moveForward','jump','turnLeft','turnRight'], par: 3 },
+        { id: 'g1_u2_s2', grade: 1, kind: 'challenge', isDebug: true, titleZh: '捉虫小能手', titleEn: 'Spot the Bug', tagZh: '调试 Debug', tagEn: 'Debug', objZh: '程序里藏着 1 只 Bug！运行看看哪里撞墙，再修好它！', objEn: '1 bug hides in the code! Run to spot it and fix it.', hintZh: '把第 3 块「左转」删掉，换成「右转」并移回中间！', hintEn: 'Swap Turn Left for Turn Right!', ascii: ['#####','#.*.#','###.#','###G#','#####'], allowed: ['moveForward','turnLeft','turnRight'], par: 5, starterMain: [mkB('moveForward'),mkB('moveForward'),mkB('turnLeft'),mkB('moveForward'),mkB('moveForward')] },
+        { id: 'g1_u2_s3', grade: 1, kind: 'boss', titleZh: '星光花园试炼', titleEn: 'Starlight Garden Boss', tagZh: '综合顺序', tagEn: 'Boss', objZh: '集齐全部 3 颗星晶并跳过小河，冲向终点！', objEn: 'Collect all 3 gems, jump the stream, and win!', hintZh: '前进 → 跳跃 → 右转 → 前进×2 → 右转 → 前进×2。', hintEn: 'Move → Jump → Right → Move×2 → Right → Move×2.', ascii: ['######','#.*~*#','####.#','##G*.#','######'], allowed: ['moveForward','turnLeft','turnRight','jump'], par: 8 },
+      ]
+    },
+    // GRADE 2
+    {
+      id: 'g2_u1', grade: 2, unitIndex: 1, titleZh: '重复的力量', titleEn: 'Power of Repeat', subZh: '发现规律 · 用循环省下积木', subEn: 'Find Patterns · Repeat Loops', icon: '🔁',
+      levels: [
+        { id: 'g2_u1_s1', grade: 2, kind: 'explore', titleZh: '循环跑道', titleEn: 'Repeat Runway', tagZh: '计数循环', tagEn: 'Repeat', objZh: '只用 2 块积木（重复 4 次 + 前进）冲过长跑道！', objEn: 'Clear the runway with just 2 blocks using Repeat 4!', hintZh: '添加「重复」，调成 4×，再往里放 1 个「前进」。', hintEn: 'Repeat 4 { Move Forward }.', ascii: ['#######','#.*.*G#','#######'], allowed: ['moveForward','repeatTimes'], par: 2 },
+        { id: 'g2_u1_s2', grade: 2, kind: 'challenge', titleZh: '阶梯摘星', titleEn: 'Staircase Stars', tagZh: '重复模式', tagEn: 'Pattern', objZh: '找出台阶规律：把「前进→右转→前进→左转」放进重复 3 次里！', objEn: 'Repeat [Move, Right, Move, Left] 3 times!', hintZh: '重复 3 次 { 前进, 右转, 前进, 左转 }。', hintEn: 'Repeat 3 { Move, Right, Move, Left }.', ascii: ['######','#.*###','##.*##','###.*#','####G#','######'], allowed: ['moveForward','turnLeft','turnRight','repeatTimes'], par: 5 },
+        { id: 'g2_u1_s3', grade: 2, kind: 'boss', titleZh: '方阵巡逻王', titleEn: 'Square Patrol Boss', tagZh: '多步循环', tagEn: 'Loop Boss', objZh: '沿正方形三条边巡逻：每边前进 3 步 + 右转！', objEn: 'Patrol 3 sides: Repeat 3 { Move×3, Right }!', hintZh: '重复 3 次 { 前进, 前进, 前进, 右转 }。', hintEn: 'Repeat 3 { Move, Move, Move, Right }.', ascii: ['######','#..*.#','#.##.#','#.##.#','#G*.*#','######'], allowed: ['moveForward','turnLeft','turnRight','repeatTimes'], par: 5 },
+      ]
+    },
+    {
+      id: 'g2_u2', grade: 2, unitIndex: 2, titleZh: '开关与激光门', titleEn: 'Switches & Gates', subZh: '触发机关 · 修理循环计数 Bug', subEn: 'Trigger Switches · Fix Loop Bugs', icon: '⚡',
+      levels: [
+        { id: 'g2_u2_s1', grade: 2, kind: 'explore', titleZh: '点亮机关', titleEn: 'Flip the Switch', tagZh: '状态开关', tagEn: 'Switch', objZh: '踩在橙色开关上用「开关」打开激光门！', objEn: 'Toggle the switch to open the laser gate!', hintZh: '前进 → 开关 → 重复 3 次 { 前进 }。', hintEn: 'Move → Toggle → Repeat 3 { Move }.', ascii: ['#######','#.S.DG#','#######'], allowed: ['moveForward','toggleSwitch','repeatTimes'], par: 4 },
+        { id: 'g2_u2_s2', grade: 2, kind: 'challenge', isDebug: true, titleZh: '修理循环虫', titleEn: 'Off-by-One Bug', tagZh: '边界调试', tagEn: 'Loop Debug', objZh: '比特停在终点前面一格！把循环次数改对吧！', objEn: 'Bit stops 1 tile short! Fix the repeat count.', hintZh: '把重复积木的 3× 改成 4×！', hintEn: 'Tap + on Repeat to change 3 to 4.', ascii: ['#######','#.*.*G#','#######'], allowed: ['moveForward','repeatTimes'], par: 2, starterMain: [mkB('repeatTimes', { repeatCount: 3, children: [mkB('moveForward')] })] },
+        { id: 'g2_u2_s3', grade: 2, kind: 'boss', titleZh: '机关要塞试炼', titleEn: 'Switch Fortress Boss', tagZh: '开关 + 跳跃', tagEn: 'Switch Boss', objZh: '先开开关、再跳小河拿星晶，最后穿过打开的激光门！', objEn: 'Flip switch, jump water for the gem, cross open gate!', hintZh: '前进 → 开关 → 跳跃 → 右转 → 前进×2 → 左转 → 前进。', hintEn: 'Move → Toggle → Jump → Right → Move×2 → Left → Move.', ascii: ['#######','#.S~*##','####.##','####DG#','#######'], allowed: ['moveForward','turnLeft','turnRight','jump','toggleSwitch','repeatTimes'], par: 8 },
+      ]
+    },
+    // GRADE 3
+    {
+      id: 'g3_u1', grade: 3, unitIndex: 1, titleZh: '智能传感器', titleEn: 'Smart Sensors', subZh: '如果 / 否则 · 让比特自己做判断', subEn: 'If / Else · Robot Decisions', icon: '🔀',
+      levels: [
+        { id: 'g3_u1_s1', grade: 3, kind: 'explore', titleZh: '遇墙自动转弯', titleEn: 'Wall Sensor', tagZh: '如果/否则', tagEn: 'If/Else', objZh: '重复 6 次：如果前方有障碍则右转，否则前进！', objEn: 'Repeat 6: If Wall Ahead -> Right, Else -> Move!', hintZh: '重复 6 次 { 如果前方有障碍 { 右转 } 否则 { 前进 } }。', hintEn: 'Repeat 6 { If Wall Ahead { Right } Else { Move } }.', ascii: ['######','#..*.#','####.#','####G#','######'], allowed: ['moveForward','turnRight','repeatTimes','ifElseCondition'], par: 4 },
+        { id: 'g3_u1_s2', grade: 3, kind: 'challenge', titleZh: '开关探测仪', titleEn: 'Switch Detector', tagZh: '双传感器', tagEn: 'Dual Sensor', objZh: '循环 6 次：先查「脚下有开关」就触发，再遇墙右转否则前进！', objEn: 'Repeat 6: If On Switch -> Toggle, then Wall->Right Else Move!', hintZh: '点条件胶囊切换为「脚下有开关」！', hintEn: 'Tap condition pill to select On Switch!', ascii: ['#######','#..S.D#','#####G#','#######'], allowed: ['moveForward','turnRight','toggleSwitch','repeatTimes','ifCondition','ifElseCondition'], par: 6 },
+        { id: 'g3_u1_s3', grade: 3, kind: 'boss', titleZh: '聪明巡逻兵', titleEn: 'Smart Patrol Boss', tagZh: '自动寻路', tagEn: 'Auto-Nav', objZh: '只用 4 块积木（重复 8 次 + 如果/否则），走完 U 形迷宫！', objEn: 'Solve the U-maze in 4 blocks using Repeat 8 + If/Else!', hintZh: '重复 8 次 { 如果前方有障碍 → 右转，否则 → 前进 }。', hintEn: 'Repeat 8 { If Wall -> Right Else Move }.', ascii: ['#####','#.*.#','###.#','#G*.#','#####'], allowed: ['moveForward','turnRight','turnLeft','repeatTimes','ifElseCondition'], par: 4 },
+      ]
+    },
+    {
+      id: 'g3_u2', grade: 3, unitIndex: 2, titleZh: '分支与传送门', titleEn: 'Branches & Portals', subZh: '遇水起跳 · 量子传送门探险', subEn: 'Water Sensor · Quantum Portals', icon: '🌀',
+      levels: [
+        { id: 'g3_u2_s1', grade: 3, kind: 'explore', titleZh: '遇水自动起跳', titleEn: 'Smart River Jumper', tagZh: '水感分支', tagEn: 'Water Sensor', objZh: '把条件改成「前方有小河」：有河就跳，没河就走！', objEn: 'Condition Water Ahead: Jump over water, else Move!', hintZh: '重复 3 次 { 如果前方有小河 → 跳跃，否则 → 前进 }。', hintEn: 'Repeat 3 { If Water -> Jump Else Move }.', ascii: ['########','#.~.*~G#','########'], allowed: ['moveForward','jump','repeatTimes','ifElseCondition'], par: 4 },
+        { id: 'g3_u2_s2', grade: 3, kind: 'challenge', titleZh: '传送门奇旅', titleEn: 'Portal Hop', tagZh: '量子传送', tagEn: 'Portals', objZh: '走进青色传送门跃迁到下层，开开关冲过激光门！', objEn: 'Step into the portal to warp downstairs, toggle, and win!', hintZh: '前进×4 → 开关 → 右转 → 前进 → 左转 → 前进。', hintEn: 'Move×4 → Toggle → Right → Move → Left → Move.', ascii: ['######','#.*P##','######','#P.S##','###DG#','######'], allowed: ['moveForward','turnLeft','turnRight','toggleSwitch','repeatTimes'], par: 9 },
+        { id: 'g3_u2_s3', grade: 3, kind: 'boss', titleZh: '逻辑试炼塔', titleEn: 'Logic Tower Boss', tagZh: '综合机关', tagEn: 'Tower Boss', objZh: '跳过小河直入传送门，集星晶、开开关、过激光门！', objEn: 'Jump into the portal, grab the gem, toggle, and finish!', hintZh: '跳跃 → 前进×2 → 开关 → 右转 → 前进 → 左转 → 前进×2。', hintEn: 'Jump → Move×2 → Toggle → Right → Move → Left → Move×2.', ascii: ['#######','#.~P###','#######','#P*S###','###.DG#','#######'], allowed: ['moveForward','turnLeft','turnRight','jump','toggleSwitch','repeatTimes','ifCondition'], par: 9 },
+      ]
+    },
+    // GRADE 4
+    {
+      id: 'g4_u1', grade: 4, unitIndex: 1, titleZh: '魔法函数 F1', titleEn: 'Magic Function F1', subZh: '封装重复组合 · 代码复用思想', subEn: 'Define & Reuse Functions', icon: '🪄',
+      levels: [
+        { id: 'g4_u1_s1', grade: 4, kind: 'explore', allowFunc: true, titleZh: '打造双步函数', titleEn: 'Build Function F1', tagZh: '定义函数', tagEn: 'Define F1', objZh: '在「函数 F1」里放 2 个前进，主程序调用两次 F1 再右转前进！', objEn: 'Define F1 as [Move, Move], call F1 twice in Main!', hintZh: 'F1: [前进, 前进]；主程序: [调用F1, 调用F1, 右转, 前进]。', hintEn: 'F1: [Move, Move]. Main: [F1, F1, Right, Move].', ascii: ['#######','#.*.*.#','#####G#','#######'], allowed: ['moveForward','turnRight','callFunction'], par: 6 },
+        { id: 'g4_u1_s2', grade: 4, kind: 'challenge', allowFunc: true, titleZh: '双桥跃迁组', titleEn: 'Twin River Combo', tagZh: '函数复用', tagEn: 'Reuse F1', objZh: '把「跳跃 + 前进」打包进 F1，主程序调用两次就通关！', objEn: 'Pack [Jump, Move] in F1 and call it twice!', hintZh: 'F1: [跳跃, 前进]；主程序: [调用F1, 调用F1]。', hintEn: 'F1: [Jump, Move]. Main: [Call F1, Call F1].', ascii: ['#########','#.~*.~*G#','#########'], allowed: ['moveForward','jump','callFunction'], par: 4 },
+        { id: 'g4_u1_s3', grade: 4, kind: 'boss', allowFunc: true, titleZh: '三重螺旋工坊', titleEn: 'Triple Spiral Forge', tagZh: '循环 + 函数', tagEn: 'Loop + F1', objZh: 'F1 写一条边（前进×3 + 右转），主程序用重复 3 次调用 F1！', objEn: 'Define one edge in F1, then Repeat 3 [Call F1]!', hintZh: 'F1: [前进×3, 右转]；主程序: 重复 3 次 { 调用 F1 }。', hintEn: 'F1: [Move×3, Right]. Main: Repeat 3 { Call F1 }.', ascii: ['######','#..*.#','####.#','####.#','#G*.*#','######'], allowed: ['moveForward','turnRight','repeatTimes','callFunction'], par: 6 },
+      ]
+    },
+    {
+      id: 'g4_u2', grade: 4, unitIndex: 2, titleZh: '模块封装与除虫', titleEn: 'Modularity & Debug', subZh: '改一处修全局 · 体会抽象威力', subEn: 'Fix Once, Fix Everywhere', icon: '🔧',
+      levels: [
+        { id: 'g4_u2_s1', grade: 4, kind: 'explore', allowFunc: true, titleZh: '直角跳板桥', titleEn: 'L-Bridge Pattern', tagZh: '任务分解', tagEn: 'Decompose', objZh: '横竖两条路都是「前进 + 跳跃」，用 F1 封装它！', objEn: 'Both paths are [Move, Jump] — pack into F1!', hintZh: 'F1: [前进, 跳跃]；主程序: [调用F1, 右转, 调用F1]。', hintEn: 'F1: [Move, Jump]. Main: [F1, Right, F1].', ascii: ['######','#.*~*#','####*#','####~#','####G#','######'], allowed: ['moveForward','turnRight','jump','callFunction'], par: 5 },
+        { id: 'g4_u2_s2', grade: 4, kind: 'challenge', allowFunc: true, isDebug: true, titleZh: '函数除虫大师', titleEn: 'Function Bug Fix', tagZh: '函数调试', tagEn: 'Debug F1', objZh: '主程序没错，但函数 F1 转错方向了！只改 F1 就修好 3 次调用！', objEn: 'Fix F1 once to fix all 3 calls!', hintZh: '切换到「函数 F1」，把左转换右转！', hintEn: 'Open Func F1 tab and swap Left to Right!', ascii: ['######','#..*.#','####.#','####.#','#G*.*#','######'], allowed: ['moveForward','turnLeft','turnRight','repeatTimes','callFunction'], par: 6, starterMain: [mkB('repeatTimes',{repeatCount:3,children:[mkB('callFunction')]})], starterFunc: [mkB('moveForward'),mkB('moveForward'),mkB('moveForward'),mkB('turnLeft')] },
+        { id: 'g4_u2_s3', grade: 4, kind: 'boss', allowFunc: true, titleZh: '工坊大架构师', titleEn: 'Factory Boss', tagZh: '综合函数', tagEn: 'Func Boss', objZh: '把「前进 + 开关 + 跳跃」打包进 F1，连闯两座开关桥！', objEn: 'Pack [Move, Toggle, Jump] in F1 and clear both bridges!', hintZh: 'F1: [前进, 开关, 跳跃]；主程序: [F1, 右转, F1, 左转, 前进×2]。', hintEn: 'F1: [Move, Toggle, Jump]. Main: [F1, Right, F1, Left, Move×2].', ascii: ['########','#.S~*###','####S###','####~###','####.DG#','########'], allowed: ['moveForward','turnLeft','turnRight','jump','toggleSwitch','callFunction'], par: 9 },
+      ]
+    },
+    // GRADE 5
+    {
+      id: 'g5_u1', grade: 5, unitIndex: 1, titleZh: '积木变 Python', titleEn: 'Blocks to Python', subZh: 'While 循环 · 嵌套缩进 · 真代码双屏', subEn: 'While Loops · Indentation · Python', icon: '🐍',
+      levels: [
+        { id: 'g5_u1_s1', grade: 5, kind: 'explore', titleZh: '直到终点 while', titleEn: 'While Not Goal', tagZh: 'while 循环', tagEn: 'While Loop', objZh: '用 `while not bit.at_goal():` 一路直达终点，观察右侧实时 Python 代码！', objEn: 'Use `while not bit.at_goal():` and watch live Python code!', hintZh: '直到终点 { 前进 }，只需 2 块积木！', hintEn: 'While Not Goal { Move Forward }!', ascii: ['#######','#.*.*G#','#######'], allowed: ['moveForward','whileNotGoal'], par: 2 },
+        { id: 'g5_u1_s2', grade: 5, kind: 'challenge', titleZh: '嵌套双循环', titleEn: 'Nested For Loops', tagZh: '嵌套循环', tagEn: 'Nested Loops', objZh: '4 块积木写嵌套循环：外层 3 次，内层「重复 3 次前进」再右转！', objEn: 'Nested loops (4 blocks): Repeat 3 { Repeat 3 { Move }, Right }!', hintZh: '体会 Python 的双层缩进！', hintEn: 'Watch Python double indentation!', ascii: ['######','#.*.*#','####.#','####*#','#G*..#','######'], allowed: ['moveForward','turnRight','repeatTimes'], par: 4 },
+        { id: 'g5_u1_s3', grade: 5, kind: 'boss', titleZh: 'Python 螺旋迷宫', titleEn: 'Python Spiral', tagZh: 'while + if', tagEn: 'While + If', objZh: '用 4 块积木写出通用螺旋寻路算法！', objEn: 'Write a 4-block spiral solver with While + If/Else!', hintZh: '直到终点 { 如果前方有障碍 → 右转，否则 → 前进 }。', hintEn: 'While { If Wall -> Right Else Move }.', ascii: ['######','#..*.#','##G#.#','##*#.#','##*.*#','######'], allowed: ['moveForward','turnRight','whileNotGoal','ifElseCondition'], par: 4 },
+      ]
+    },
+    {
+      id: 'g5_u2', grade: 5, unitIndex: 2, titleZh: '算法优化工坊', titleEn: 'Algorithm Golf', subZh: '多重条件嵌套 · 代码查错 · 极简通关', subEn: 'Nested Branching · Code Golf', icon: '⚡',
+      levels: [
+        { id: 'g5_u2_s1', grade: 5, kind: 'explore', titleZh: '极简嵌套判断', titleEn: 'Nested If-Else', tagZh: '嵌套条件', tagEn: 'Nested If', objZh: '遇河跳，否则遇墙右转，否则前进！', objEn: 'If water -> Jump, Else if wall -> Right, Else -> Move!', hintZh: '在「前方有小河」的「否则」里再放一个「前方有障碍」积木！', hintEn: 'Nest Wall Ahead inside the Else branch of Water Ahead!', ascii: ['#######','#..~*.#','#####*#','#####G#','#######'], allowed: ['moveForward','turnRight','jump','whileNotGoal','ifElseCondition'], par: 6 },
+        { id: 'g5_u2_s2', grade: 5, kind: 'challenge', isDebug: true, titleZh: 'Python 代码捉虫', titleEn: 'Python Debug', tagZh: '死循环修复', tagEn: 'Fix Loop', objZh: '对照 Python 代码找出让比特陷入死循环的 Bug！', objEn: 'Read the live Python code and fix the infinite loop!', hintZh: '把 `bit.turn_left()` 换成右转 `bit.turn_right()`！', hintEn: 'Swap Turn Left to Turn Right!', ascii: ['######','#.*..#','####.#','#G*..#','######'], allowed: ['moveForward','turnLeft','turnRight','whileNotGoal','ifElseCondition'], par: 4, starterMain: [mkB('whileNotGoal',{children:[mkB('ifElseCondition',{condition:'wallAhead',children:[mkB('turnLeft')],elseChildren:[mkB('moveForward')]})]})] },
+        { id: 'g5_u2_s3', grade: 5, kind: 'boss', titleZh: '算法星门试炼', titleEn: 'Algorithm Star Gate', tagZh: '通用算法', tagEn: 'Star Gate', objZh: '一套算法打通跳跃、传送门、开关与激光门！', objEn: 'One unified algorithm for Jump, Portal, Switch & Gate!', hintZh: '直到终点里先查开关，再查小河跳，再查墙右转，否则前进。', hintEn: 'While: OnSwitch->Toggle, Water->Jump, Wall->Right, Move.', ascii: ['#######','#.~P###','#######','#P.S.D#','#####.#','###G*.#','#######'], allowed: ['moveForward','turnRight','jump','toggleSwitch','whileNotGoal','ifCondition','ifElseCondition'], par: 8 },
+      ]
+    },
+    // GRADE 6
+    {
+      id: 'g6_u1', grade: 6, unitIndex: 1, titleZh: '自主智能体算法', titleEn: 'Autonomous Agent', subZh: '像自动驾驶一样感知环境并决策', subEn: 'Sense-Think-Act Robotics', icon: '🧠',
+      levels: [
+        { id: 'g6_u1_s1', grade: 6, kind: 'explore', titleZh: '避障自动驾驶', titleEn: 'Self-Driving Bot', tagZh: '感知-决策', tagEn: 'Sense & Act', objZh: '编写自主避障循环，自动跨过两条河并转弯抵达终点！', objEn: 'Code an autonomous loop to cross both rivers and steer to goal!', hintZh: '直到终点 { 遇河跳，否则(遇墙右转，否则前进) }。', hintEn: 'While { Water->Jump Else { Wall->Right Else Move } }.', ascii: ['#######','#..~*.#','#####.#','#G*.~.#','#######'], allowed: ['moveForward','turnRight','jump','whileNotGoal','ifElseCondition'], par: 6 },
+        { id: 'g6_u1_s2', grade: 6, kind: 'challenge', titleZh: '智能分拣回路', titleEn: 'Smart Sorting Loop', tagZh: '事件响应', tagEn: 'Events', objZh: '自动检测开关打开激光门，收集全部 3 颗星晶！', objEn: 'Auto-toggle the switch and collect all 3 crystals!', hintZh: '直到终点 { 如果脚下有开关→开关; 如果前方有障碍→右转 否则→前进 }。', hintEn: 'While { OnSwitch->Toggle; Wall->Right Else Move }.', ascii: ['#######','#.*S..#','##G##.#','##.##.#','##*D.*#','#######'], allowed: ['moveForward','turnRight','toggleSwitch','whileNotGoal','ifCondition','ifElseCondition'], par: 6 },
+        { id: 'g6_u1_s3', grade: 6, kind: 'boss', titleZh: 'AI 导航核心', titleEn: 'Autonomous Core', tagZh: '全感知策略', tagEn: 'Full Autonomy', objZh: '8 块积木征服双河 + 开关 + 传送门 + 激光门！', objEn: 'Conquer rivers, switch, portal & gate in 8 blocks!', hintZh: '开关 + 遇河跳 + 遇墙右转 + 前进。', hintEn: 'Switch + Water Jump + Wall Right + Move.', ascii: ['#######','#.~S.P#','#######','#P.~*D#','#####.#','###G*.#','#######'], allowed: ['moveForward','turnRight','jump','toggleSwitch','whileNotGoal','ifCondition','ifElseCondition'], par: 8 },
+      ]
+    },
+    {
+      id: 'g6_u2', grade: 6, unitIndex: 2, titleZh: 'AI 启蒙与毕业大考', titleEn: 'AI Lab & Graduation', subZh: '规则 vs 机器学习 · 任务拆解 · 毕业试炼', subEn: 'Rules vs ML · Task Decomposition', icon: '🎓',
+      levels: [
+        { id: 'g6_u2_s1', grade: 6, kind: 'explore', opensAILab: true, titleZh: 'AI 数据采集站', titleEn: 'AI Data Collector', tagZh: 'AI 实验室', tagEn: 'AI Lab', objZh: '收集 4 份星晶样本并开启数据门！（通关解锁 AI 训练实验室入口）', objEn: 'Gather 4 training crystals & unlock the AI Lab!', hintZh: '直到终点 { 脚下有开关→开关; 前方有障碍→右转 否则→前进 }。', hintEn: 'While { OnSwitch->Toggle; Wall->Right Else Move }.', ascii: ['#######','#.*.*.#','#####.#','#G###S#','#.###.#','#*.D.*#','#######'], allowed: ['moveForward','turnRight','toggleSwitch','whileNotGoal','ifCondition','ifElseCondition'], par: 6 },
+        { id: 'g6_u2_s2', grade: 6, kind: 'challenge', allowFunc: true, titleZh: '任务拆解大师', titleEn: 'Task Decomposition', tagZh: 'Prompt 拆解', tagEn: 'Structured F1', objZh: '像写 AI 提示词一样用函数 F1 封装子任务！', objEn: 'Pack [If Switch->Toggle, Move, If Water->Jump Else Move] in F1!', hintZh: 'F1: [如果脚下有开关→开关, 前进, 遇河跳否则走]；主程序: [F1, 右转, F1, 左转, 前进×2]。', hintEn: 'F1: [Switch, Move, Water->Jump/Move]. Main: [F1, R, F1, L, Move×2].', ascii: ['#######','#..~S##','####.##','####~##','####*DG','#######'], allowed: ['moveForward','turnLeft','turnRight','jump','toggleSwitch','ifCondition','ifElseCondition','callFunction'], par: 12 },
+        { id: 'g6_u2_s3', grade: 6, kind: 'boss', allowFunc: true, titleZh: '银河编程毕业考', titleEn: 'Galaxy Graduation', tagZh: '小学毕业考', tagEn: 'Final Boss', objZh: '终极毕业大考！拿下银河算法王徽章！', objEn: 'Ultimate mastery test across every concept!', hintZh: '8 块积木全能感知循环直达终点！', hintEn: 'Classic 8-block multi-sensor While policy!', ascii: ['#######','#.*~SP#','#######','#P.*~.#','#####.#','##G*D.#','#######'], allowed: ['moveForward','turnLeft','turnRight','jump','toggleSwitch','whileNotGoal','ifCondition','ifElseCondition','callFunction'], par: 8 },
+      ]
+    },
+  ];
+  const ALL_LEVELS = UNITS.flatMap(u => u.levels);
+
+  const DEBUG_LEVELS = [
+    { id: 'dbg_1', grade: 1, isDebug: true, titleZh: 'Bug #1 · 转弯反了', titleEn: 'Bug #1 · Wrong Turn', tagZh: '入门捉虫', tagEn: 'Easy', objZh: '找出转错方向的积木并修正！', objEn: 'Fix the wrong turn!', hintZh: '把左转改成右转。', hintEn: 'Swap Left to Right.', ascii: ['######','#..*.#','####.#','####G#','######'], allowed: ['moveForward','turnLeft','turnRight'], par: 6, starterMain: [mkB('moveForward'),mkB('moveForward'),mkB('moveForward'),mkB('turnLeft'),mkB('moveForward'),mkB('moveForward')] },
+    { id: 'dbg_2', grade: 2, isDebug: true, titleZh: 'Bug #2 · 循环少两次', titleEn: 'Bug #2 · Short Loop', tagZh: '循环计数', tagEn: 'Loop', objZh: '比特走一半就停了，调对次数！', objEn: 'Fix the repeat count!', hintZh: '把 2× 调成 4×。', hintEn: 'Change 2× to 4×.', ascii: ['#######','#.*.*G#','#######'], allowed: ['moveForward','repeatTimes'], par: 2, starterMain: [mkB('repeatTimes',{repeatCount:2,children:[mkB('moveForward')]})] },
+    { id: 'dbg_3', grade: 2, isDebug: true, titleZh: 'Bug #3 · 掉进小河啦', titleEn: 'Bug #3 · River Splash', tagZh: '动作选错', tagEn: 'Action', objZh: '第一步就掉水里啦！换成跳跃！', objEn: 'Swap the first Move for Jump!', hintZh: '第 1 块改跳跃。', hintEn: 'First block should be Jump.', ascii: ['########','#.~.*~G#','########'], allowed: ['moveForward','jump'], par: 3, starterMain: [mkB('moveForward'),mkB('moveForward'),mkB('jump')] },
+    { id: 'dbg_4', grade: 3, isDebug: true, titleZh: 'Bug #4 · 忘了开开关', titleEn: 'Bug #4 · Forgot Switch', tagZh: '漏写指令', tagEn: 'Missing', objZh: '踩过开关忘了按，被激光门挡住啦！', objEn: 'Insert Toggle Switch!', hintZh: '第 1 步后加「开关」。', hintEn: 'Add Toggle after 1st Move.', ascii: ['#######','#.S.DG#','#######'], allowed: ['moveForward','toggleSwitch','repeatTimes'], par: 4, starterMain: [mkB('moveForward'),mkB('repeatTimes',{repeatCount:3,children:[mkB('moveForward')]})] },
+    { id: 'dbg_5', grade: 5, isDebug: true, titleZh: 'Bug #5 · 死循环危机', titleEn: 'Bug #5 · Infinite Loop', tagZh: '逻辑除虫', tagEn: 'While', objZh: '看 Python 代码找出死循环原因！', objEn: 'Fix the infinite loop in Python!', hintZh: '左转改右转。', hintEn: 'Change Turn Left to Turn Right.', ascii: ['######','#..*.#','####.#','#G*..#','######'], allowed: ['moveForward','turnLeft','turnRight','whileNotGoal','ifElseCondition'], par: 4, starterMain: [mkB('whileNotGoal',{children:[mkB('ifElseCondition',{condition:'wallAhead',children:[mkB('turnLeft')],elseChildren:[mkB('moveForward')]})]})] },
+    { id: 'dbg_6', grade: 4, isDebug: true, allowFunc: true, titleZh: 'Bug #6 · 双重故障', titleEn: 'Bug #6 · Double Fault', tagZh: '主程序 + F1', tagEn: 'Main + F1', objZh: '主程序和函数 F1 各有 1 个 Bug！', objEn: 'Fix both Main and Function F1!', hintZh: '主程序左转改右转；F1 第二步改跳跃！', hintEn: 'Main: Left→Right; F1: 2nd Move→Jump!', ascii: ['######','#.*~*#','####*#','####~#','####G#','######'], allowed: ['moveForward','turnLeft','turnRight','jump','callFunction'], par: 5, starterMain: [mkB('callFunction'),mkB('turnLeft'),mkB('callFunction')], starterFunc: [mkB('moveForward'),mkB('moveForward')] },
+  ];
+
+  const DAILY_POOL = [
+    { id: 'daily_0', grade: 5, isDaily: true, allowFunc: true, titleZh: '今日挑战 · 星河跳跃', titleEn: 'Daily · Starlight Leap', tagZh: '每日一题', tagEn: 'Daily', objZh: '收集 3 颗星晶并跳过能量河，抵达终点！', objEn: 'Collect 3 gems, leap the river, and reach the flag!', hintZh: '直到终点 + 遇河跳 + 遇墙右转否则前进。', hintEn: 'While + Water Jump + Wall Right / Move.', ascii: ['#######','#.*~*.#','#####.#','###G*.#','#######'], allowed: ALL_BLOCKS, par: 6 },
+    { id: 'daily_1', grade: 4, isDaily: true, allowFunc: true, titleZh: '今日挑战 · 激光走廊', titleEn: 'Daily · Laser Hall', tagZh: '每日一题', tagEn: 'Daily', objZh: '启动开关、收集 2 颗星晶并穿过激光门！', objEn: 'Toggle switch, collect 2 gems, cross the gate!', hintZh: '循环里加上「如果脚下有开关→开关」。', hintEn: 'Add If On Switch -> Toggle inside loop.', ascii: ['#######','#.S.*.#','#####.#','##G*D.#','#######'], allowed: ALL_BLOCKS, par: 6 },
+    { id: 'daily_2', grade: 3, isDaily: true, allowFunc: true, titleZh: '今日挑战 · 阶梯寻星', titleEn: 'Daily · Staircase Run', tagZh: '每日一题', tagEn: 'Daily', objZh: '用 5 块积木拿下阶梯三星！', objEn: 'Score 3 stars in 5 blocks on the stairs!', hintZh: '重复 3 次 { 前进, 右转, 前进, 左转 }。', hintEn: 'Repeat 3 { Move, Right, Move, Left }.', ascii: ['######','#.*###','##.*##','###.*#','####G#','######'], allowed: ALL_BLOCKS, par: 5 },
+    { id: 'daily_3', grade: 6, isDaily: true, allowFunc: true, titleZh: '今日挑战 · 跃迁机关', titleEn: 'Daily · Quantum Switch', tagZh: '每日一题', tagEn: 'Daily', objZh: '跳跃进传送门，开开关穿过激光门！', objEn: 'Jump into portal, toggle switch, cross gate!', hintZh: '三传感器循环一次通关！', hintEn: 'Multi-sensor While loop clears it cleanly!', ascii: ['#######','#.*~P##','#######','#P*S.D#','#####G#','#######'], allowed: ALL_BLOCKS, par: 8 },
+    { id: 'daily_4', grade: 5, isDaily: true, allowFunc: true, titleZh: '今日挑战 · 黄金螺旋', titleEn: 'Daily · Golden Spiral', tagZh: '每日一题', tagEn: 'Daily', objZh: '4 块积木收集螺旋里全部 4 颗星晶！', objEn: 'Collect all 4 spiral gems in 4 blocks!', hintZh: '直到终点 { 遇墙右转否则前进 }。', hintEn: 'While { Wall->Right Else Move }.', ascii: ['######','#..*.#','##G#.#','##*#.#','##*.*#','######'], allowed: ALL_BLOCKS, par: 4 },
+    { id: 'daily_5', grade: 4, isDaily: true, allowFunc: true, titleZh: '今日挑战 · 双河奔袭', titleEn: 'Daily · Twin Streams', tagZh: '每日一题', tagEn: 'Daily', objZh: '跨越两条小河并转弯直达终点！', objEn: 'Cross two rivers and reach the flag!', hintZh: '遇河跳 + 遇墙右转 + 前进。', hintEn: 'Water->Jump, Wall->Right, Move.', ascii: ['########','#.~*.~*#','######.#','######G#','########'], allowed: ALL_BLOCKS, par: 6 },
+    { id: 'daily_6', grade: 6, isDaily: true, allowFunc: true, titleZh: '今日挑战 · 星际闯关', titleEn: 'Daily · Galactic Trial', tagZh: '每日一题', tagEn: 'Daily', objZh: '跳河开开关，过门拿星晶！', objEn: 'Jump river, flip switch, clear gate & gems!', hintZh: '全能三传感器 While 循环！', hintEn: 'Universal 3-sensor While loop!', ascii: ['#######','#.~S.D#','#####*#','###G*.#','#######'], allowed: ALL_BLOCKS, par: 8 },
+  ];
+
+  const AI_SCENARIOS = [
+    {
+      id: 'ai_recycle', titleZh: '环保垃圾分拣 AI', titleEn: 'Eco-Sorting AI', subZh: '教比特区分「可回收物」与「厨余垃圾」，观察 AI 如何画分界线！', subEn: 'Teach Bit Recyclable vs Compost and watch the decision boundary!',
+      c0Zh: '可回收物', c0En: 'Recyclable', c1Zh: '厨余垃圾', c1En: 'Compost', c0Hex: '#2589FF', c1Hex: '#22C55E',
+      axX: { zh: '硬度（软→硬）', en: 'Hardness (Soft→Hard)' }, axY: { zh: '干燥度（湿→干）', en: 'Dryness (Wet→Dry)' },
+      train: [
+        { id: 'r1', emoji: '🥤', zh: '塑料瓶', en: 'Bottle', x: 0.80, y: 0.85, cls: 0 },
+        { id: 'r2', emoji: '🥫', zh: '易拉罐', en: 'Soda Can', x: 0.92, y: 0.78, cls: 0 },
+        { id: 'r3', emoji: '📦', zh: '旧纸箱', en: 'Box', x: 0.65, y: 0.90, cls: 0 },
+        { id: 'r4', emoji: '🍌', zh: '香蕉皮', en: 'Banana', x: 0.18, y: 0.22, cls: 1 },
+        { id: 'r5', emoji: '🍎', zh: '苹果核', en: 'Apple', x: 0.28, y: 0.16, cls: 1 },
+        { id: 'r6', emoji: '🥬', zh: '菜叶子', en: 'Leaf', x: 0.14, y: 0.30, cls: 1 },
+      ],
+      test: [
+        { id: 'rt1', emoji: '🫙', zh: '玻璃罐', en: 'Glass Jar', x: 0.90, y: 0.88, cls: 0 },
+        { id: 'rt2', emoji: '🍉', zh: '西瓜皮', en: 'Melon Rind', x: 0.25, y: 0.12, cls: 1 },
+        { id: 'rt3', emoji: '📰', zh: '旧报纸', en: 'Newspaper', x: 0.60, y: 0.94, cls: 0 },
+        { id: 'rt4', emoji: '🍞', zh: '剩面包', en: 'Bread', x: 0.20, y: 0.36, cls: 1 },
+      ]
+    },
+    {
+      id: 'ai_space_rocks', titleZh: '太空矿石探测 AI', titleEn: 'Space Mineral AI', subZh: '训练比特识别「能量水晶」与「普通陨石」！', subEn: 'Train Bit to tell Energy Crystals from Plain Rocks!',
+      c0Zh: '能量水晶', c0En: 'Crystal', c1Zh: '普通陨石', c1En: 'Rock', c0Hex: '#8B5CF6', c1Hex: '#F59E0B',
+      axX: { zh: '发光度（暗→亮）', en: 'Glow (Dim→Bright)' }, axY: { zh: '透明度（浊→透）', en: 'Clarity (Opaque→Clear)' },
+      train: [
+        { id: 'm1', emoji: '💎', zh: '蓝星钻', en: 'Diamond', x: 0.88, y: 0.90, cls: 0 },
+        { id: 'm2', emoji: '🔮', zh: '紫晶球', en: 'Violet Orb', x: 0.76, y: 0.78, cls: 0 },
+        { id: 'm3', emoji: '✨', zh: '光棱石', en: 'Prism', x: 0.84, y: 0.70, cls: 0 },
+        { id: 'm4', emoji: '🪨', zh: '灰岩块', en: 'Boulder', x: 0.16, y: 0.14, cls: 1 },
+        { id: 'm5', emoji: '☄️', zh: '焦铁石', en: 'Meteor', x: 0.28, y: 0.22, cls: 1 },
+        { id: 'm6', emoji: '🧱', zh: '红土块', en: 'Clay', x: 0.22, y: 0.32, cls: 1 },
+      ],
+      test: [
+        { id: 'mt1', emoji: '💠', zh: '冰晶石', en: 'Ice Gem', x: 0.82, y: 0.85, cls: 0 },
+        { id: 'mt2', emoji: '🌑', zh: '月尘石', en: 'Moon Rock', x: 0.18, y: 0.20, cls: 1 },
+        { id: 'mt3', emoji: '🌟', zh: '星核石', en: 'Star Core', x: 0.94, y: 0.74, cls: 0 },
+        { id: 'mt4', emoji: '⛰️', zh: '玄武岩', en: 'Basalt', x: 0.30, y: 0.16, cls: 1 },
+      ]
+    },
+    {
+      id: 'ai_fruit', titleZh: '农场成熟果园 AI', titleEn: 'Smart Farm AI', subZh: '帮果农训练比特分辨「香甜熟果」与「青涩未熟」！', subEn: 'Teach Bit Ripe Fruit vs Unripe Fruit!',
+      c0Zh: '香甜熟果', c0En: 'Ripe', c1Zh: '青涩未熟', c1En: 'Unripe', c0Hex: '#EF4444', c1Hex: '#14B8A6',
+      axX: { zh: '甜度香气（淡→浓）', en: 'Sweetness' }, axY: { zh: '色泽暖度（青→红）', en: 'Warm Color' },
+      train: [
+        { id: 'f1', emoji: '🍓', zh: '红草莓', en: 'Strawberry', x: 0.86, y: 0.90, cls: 0 },
+        { id: 'f2', emoji: '🍑', zh: '水蜜桃', en: 'Peach', x: 0.78, y: 0.82, cls: 0 },
+        { id: 'f3', emoji: '🥭', zh: '金芒果', en: 'Mango', x: 0.84, y: 0.75, cls: 0 },
+        { id: 'f4', emoji: '🍏', zh: '青脆果', en: 'Green Apple', x: 0.24, y: 0.18, cls: 1 },
+        { id: 'f5', emoji: '🥝', zh: '硬青果', en: 'Green Kiwi', x: 0.18, y: 0.28, cls: 1 },
+        { id: 'f6', emoji: '🫒', zh: '青橄榄', en: 'Olive', x: 0.15, y: 0.16, cls: 1 },
+      ],
+      test: [
+        { id: 'ft1', emoji: '🍒', zh: '红樱桃', en: 'Cherry', x: 0.88, y: 0.86, cls: 0 },
+        { id: 'ft2', emoji: '🍐', zh: '生青梨', en: 'Unripe Pear', x: 0.22, y: 0.24, cls: 1 },
+        { id: 'ft3', emoji: '🍊', zh: '甜橘子', en: 'Orange', x: 0.80, y: 0.78, cls: 0 },
+        { id: 'ft4', emoji: '🍋', zh: '青酸柠', en: 'Lime', x: 0.16, y: 0.20, cls: 1 },
+      ]
+    }
+  ];
+
+  const SPRINT_QS = [
+    { tagZh: '算法基础', tagEn: 'Algo', qZh: '机器人要向前走 10 步，哪种写法最简洁？', qEn: 'Bit walks 10 steps forward. Cleanest code?', opts: [['重复 10 次 { 前进 }','Repeat 10 { Move }'],['写 10 个前进','10 separate Moves'],['左转 10 次','Turn Left 10×'],['留空','Empty']], ans: 0, expZh: '循环能把重复动作浓缩成极简代码！', expEn: 'Loops compress repetition cleanly!' },
+    { tagZh: '调试 Bug', tagEn: 'Debug', qZh: '编程中我们把程序里的错误称为什么？', qEn: 'What do coders call a mistake in code?', opts: [['Bug（小虫子）','A Bug'],['Wi-Fi','Wi-Fi'],['亮度','Brightness'],['电池','Battery']], ans: 0, expZh: '1947年真在计算机里找到过飞蛾，从此叫 Debug！', expEn: 'A real moth was found inside a computer in 1947!' },
+    { tagZh: '条件判断', tagEn: 'Logic', qZh: '「如果下雨就带伞，否则戴太阳帽」对应什么结构？', qEn: '"If raining take umbrella, else sun hat" is...', opts: [['条件分支 If / Else','If / Else'],['无限循环','Infinite Loop'],['二进制','Binary'],['死机','Crash']], ans: 0, expZh: 'If / Else 让程序根据条件智能选择行动！', expEn: 'If/Else chooses actions based on conditions!' },
+    { tagZh: '二进制', tagEn: 'Binary', qZh: '计算机内部所有文字、图片和游戏最终用哪两个数字表示？', qEn: 'Which two digits represent all computer data?', opts: [['0 和 1','0 and 1'],['1 和 9','1 and 9'],['2 和 5','2 and 5'],['8 和 8','8 and 8']], ans: 0, expZh: '芯片亿万开关只有关(0)和开(1)，即二进制！', expEn: 'Billions of switches are OFF (0) or ON (1)!' },
+    { tagZh: 'Python', tagEn: 'Python', qZh: 'Python 中 `for i in range(4):` 会运行几次？', qEn: 'How many times does `for i in range(4):` run?', opts: [['4 次','4 times'],['3 次','3 times'],['5 次','5 times'],['1 次','1 time']], ans: 0, expZh: 'range(4) 依次产生 0, 1, 2, 3 共 4 次！', expEn: 'range(4) produces 0, 1, 2, 3 — 4 times!' },
+    { tagZh: 'AI 启蒙', tagEn: 'AI', qZh: '只给 AI 看苹果图片却没给它看香蕉，测试香蕉时会怎样？', qEn: 'Train AI only on apples—what happens with a banana?', opts: [['容易认错，因为缺少香蕉数据','Likely wrong—missing banana data'],['自动长眼睛','Grows eyes'],['百分百猜对','100% right'],['关机','Shuts down']], ans: 0, expZh: 'AI 从训练数据学习，数据越均衡越聪明！', expEn: 'AI learns from examples—balanced data matters!' },
+    { tagZh: '函数复用', tagEn: 'Func', qZh: '把常用动作打包成函数 `def run_f1():` 最大好处是？', qEn: 'Biggest superpower of functions?', opts: [['写一次重复调用，改一处修全局','Write once, reuse & fix in one place'],['让手机变重','Heavier phone'],['只能用一次','Run once only'],['黑屏','Black screen']], ans: 0, expZh: '函数是抽象与复用的核心！', expEn: 'Functions power modular reuse!' },
+    { tagZh: '二进制进阶', tagEn: 'Binary', qZh: '二进制 `101` 换算成十进制是多少？（4 + 0 + 1）', qEn: 'What is binary `101` in decimal? (4+0+1)', opts: [['5','5'],['3','3'],['7','7'],['10','10']], ans: 0, expZh: '1×4 + 0×2 + 1×1 = 5！', expEn: '1×4 + 0×2 + 1×1 = 5!' },
+  ];
+
+  const STAGES = [
+    { lv: 1, minXP: 0, zh: '纸盒小比特', en: 'Cardboard Bit', top: '#60A5FA', bot: '#2563EB' },
+    { lv: 2, minXP: 120, zh: '积木小机甲', en: 'Block Bot', top: '#38BDF8', bot: '#0284C7' },
+    { lv: 3, minXP: 320, zh: '芯片领航员', en: 'Chip Pilot', top: '#34D399', bot: '#059669' },
+    { lv: 4, minXP: 650, zh: '量子架构师', en: 'Quantum Architect', top: '#A78BFA', bot: '#6D28D9' },
+    { lv: 5, minXP: 1100, zh: '银河算法王', en: 'Galaxy Algo King', top: '#FBBF24', bot: '#EA580C' },
+  ];
+
+  const ACCESSORIES = [
+    { id: 'geekGlasses', slot: 'head', cost: 40, icon: '👓', zh: '极客眼镜', en: 'Geek Glasses' },
+    { id: 'pixelScarf', slot: 'neck', cost: 60, icon: '🧣', zh: '像素围巾', en: 'Pixel Scarf' },
+    { id: 'antennaCrown', slot: 'head', cost: 100, icon: '👑', zh: '天线王冠', en: 'Code Crown' },
+    { id: 'astroHelmet', slot: 'head', cost: 140, icon: '🪐', zh: '星际护目', en: 'Astro Visor' },
+    { id: 'laserCape', slot: 'neck', cost: 180, icon: '🦸', zh: '星辰披风', en: 'Star Cape' },
+    { id: 'aiHalo', slot: 'head', cost: 240, icon: '✨', zh: 'AI 光环', en: 'AI Halo' },
+  ];
+
+  const SANDBOX_TEMPLATES = [
+    { nameZh: '空白星原', nameEn: 'Blank Canvas', start: [5,0], dir: 1, ascii: ['......','......','..*...','......','.....G','......'], main: [] },
+    { nameZh: '跳河赛道', nameEn: 'River Dash', start: [1,1], dir: 1, ascii: ['######','#.~*.#','####.#','#G*..#','######','######'], main: [mkB('whileNotGoal',{children:[mkB('ifElseCondition',{condition:'waterAhead',children:[mkB('jump')],elseChildren:[mkB('ifElseCondition',{condition:'wallAhead',children:[mkB('turnRight')],elseChildren:[mkB('moveForward')]})]})]})] },
+    { nameZh: '传送派对', nameEn: 'Portal Party', start: [1,1], dir: 1, ascii: ['######','#.*P##','######','#P.S##','###DG#','######'], main: [] },
+    { nameZh: '螺旋迷宫', nameEn: 'Spiral Maze', start: [1,1], dir: 1, ascii: ['######','#..*.#','##G#.#','##*#.#','##*.*#','######'], main: [] },
+  ];
+
+  // =========================================================
+  // 3. STATE & STORAGE
+  // =========================================================
+  const STORAGE_KEY = 'CodePlanet.webPreview.v1';
+  const todayKey = () => {
+    const d = new Date();
+    return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;
+  };
+
+  function loadState() {
+    try {
+      const raw = localStorage.getItem(STORAGE_KEY);
+      if (raw) return JSON.parse(raw);
+    } catch {}
+    return {
+      onboarded: false,
+      nickname: '',
+      lang: 'zh',
+      grade: 1,
+      xp: 0,
+      coins: 80,
+      batteries: 3,
+      hearts: 5,
+      streak: 1,
+      soundEnabled: true,
+      levelStars: {},
+      clearedDebug: [],
+      completedAI: [],
+      completedDaily: [],
+      bestSprint: 0,
+      totalRuns: 0,
+      totalBlocks: 0,
+      ownedAcc: [],
+      headAcc: null,
+      neckAcc: null,
+      dailyCleared: 0,
+      dailyGoal: 2,
+      savedProjects: [],
+    };
+  }
+  const state = loadState();
+  const saveState = () => { try { localStorage.setItem(STORAGE_KEY, JSON.stringify(state)); } catch {} };
+  const T = (zh, en) => state.lang === 'zh' ? zh : en;
+  const getStage = () => [...STAGES].reverse().find(s => state.xp >= s.minXP) || STAGES[0];
+  const getGradeObj = (g = state.grade) => GRADES.find(x => x.id === g) || GRADES[0];
+
+  function getDailyLevel() {
+    const k = todayKey();
+    let h = 5381;
+    for (let i = 0; i < k.length; i++) h = ((h << 5) + h) + k.charCodeAt(i);
+    return DAILY_POOL[Math.abs(h) % DAILY_POOL.length];
+  }
+
+  let currentTab = 'map';
+  let activeSession = null; // { mode, level, main, func, tab, target, editorMode, codeLang, fast, step, stepIdx, trace, running, timer, showHint, reward }
+  let aiModal = null;
+  let sprintModal = null;
+
+  // Sandbox live state
+  let sb = {
+    mode: 'build',
+    name: '',
+    grid: parseGrid(['......','......','..*...','......','.....G','......']),
+    start: [5, 0], dir: 1,
+    brush: 'wall', placingStart: false,
+    main: [], func: [], tab: 'main', target: { type: 'main' },
+    editorMode: 'blocks', codeLang: 'python',
+    step: null, running: false, timer: null,
+  };
+  function resetSbStep() {
+    if (sb.timer) { clearTimeout(sb.timer); sb.timer = null; }
+    sb.running = false;
+    sb.step = { pos: [...sb.start], dir: sb.dir, collected: [], toggled: [], gatesOpen: false, trail: [sb.start.join(',')], activeBlockId: null, event: 'start', msgZh: '画好地图，再切到「编程与运行」测试！', msgEn: 'Paint your map, then switch to Code & Play!' };
+  }
+  resetSbStep();
+
+  // =========================================================
+  // 4. CODE INTERPRETER + LIVE PYTHON/SWIFT GENERATOR
+  // =========================================================
+  function countBlocks(list) {
+    return (list || []).reduce((acc, b) => acc + 1 + countBlocks(b.children) + countBlocks(b.elseChildren), 0);
+  }
+
+  function runInterpreter(grid, start, startDir, mainBlocks, funcBlocks) {
+    const rows = grid.length, cols = grid[0].length;
+    let totalGems = 0, goal = null, portals = [];
+    for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) {
+      if (grid[r][c] === 'gem') totalGems++;
+      if (grid[r][c] === 'goal') goal = [r, c];
+      if (grid[r][c] === 'portal') portals.push([r, c]);
+    }
+    let pos = [...start], dir = startDir, gatesOpen = false, actions = 0, outcome = null;
+    const collected = new Set(), toggled = new Set(), trail = [pos.join(',')];
+    const steps = [{ pos: [...pos], dir, collected: [], toggled: [], gatesOpen, trail: [...trail], activeBlockId: null, event: 'start', msgZh: '比特准备出发！', msgEn: 'Bit is ready!' }];
+    let finalMsgZh = '', finalMsgEn = '';
+
+    const inB = (r, c) => r >= 0 && r < rows && c >= 0 && c < cols;
+    const walkable = (r, c) => inB(r, c) && grid[r][c] !== 'wall' && grid[r][c] !== 'water' && !(grid[r][c] === 'gate' && !gatesOpen);
+    const hasWon = () => goal ? (pos[0] === goal[0] && pos[1] === goal[1] && collected.size === totalGems) : (totalGems > 0 && collected.size === totalGems);
+    const pushStep = (bid, event, msgZh, msgEn) => steps.push({ pos: [...pos], dir, collected: [...collected], toggled: [...toggled], gatesOpen, trail: [...trail], activeBlockId: bid, event, msgZh, msgEn });
+
+    const evalCond = (cond) => {
+      const nr = pos[0] + DIRS[dir][0], nc = pos[1] + DIRS[dir][1];
+      if (cond === 'wallAhead') return !inB(nr, nc) || grid[nr][nc] === 'wall' || (grid[nr][nc] === 'gate' && !gatesOpen);
+      if (cond === 'waterAhead') return inB(nr, nc) && grid[nr][nc] === 'water';
+      if (cond === 'onSwitch') return inB(pos[0], pos[1]) && grid[pos[0]][pos[1]] === 'switchTile' && !toggled.has(pos.join(','));
+      if (cond === 'gemAhead') return inB(nr, nc) && grid[nr][nc] === 'gem' && !collected.has(`${nr},${nc}`);
+      if (cond === 'pathClear') return walkable(nr, nc);
+      return false;
+    };
+
+    const handleLand = (bid, ev, mZh, mEn) => {
+      let event = ev, msgZh = mZh, msgEn = mEn;
+      const key = pos.join(',');
+      if (grid[pos[0]][pos[1]] === 'gem' && !collected.has(key)) {
+        collected.add(key); event = 'gem';
+        msgZh = `太棒了！收集到星晶 (${collected.size}/${totalGems})`;
+        msgEn = `Awesome! Collected crystal (${collected.size}/${totalGems})`;
+      }
+      if (grid[pos[0]][pos[1]] === 'portal') {
+        const other = portals.find(p => p[0] !== pos[0] || p[1] !== pos[1]);
+        if (other) {
+          pushStep(bid, event, msgZh, msgEn);
+          pos = [...other]; trail.push(pos.join(','));
+          event = 'portal'; msgZh = '咻！量子传送门跃迁成功！'; msgEn = 'Whoosh! Warped through portal!';
+        }
+      }
+      if (hasWon()) {
+        outcome = 'victory'; finalMsgZh = '任务完成！比特太厉害了！'; finalMsgEn = 'Mission complete! Way to go, Bit!';
+        pushStep(bid, 'victory', finalMsgZh, finalMsgEn);
+      } else {
+        pushStep(bid, event, msgZh, msgEn);
+      }
+    };
+
+    const exec = (b, depth) => {
+      if (outcome) return;
+      if (actions >= 120) {
+        outcome = 'failed'; finalMsgZh = '步数超过 120 步啦，是不是陷入死循环了？'; finalMsgEn = 'Over 120 steps—possible infinite loop!';
+        pushStep(b.id, 'err', finalMsgZh, finalMsgEn); return;
+      }
+      const k = b.kind;
+      if (k === 'moveForward') {
+        actions++;
+        const nr = pos[0] + DIRS[dir][0], nc = pos[1] + DIRS[dir][1];
+        if (!inB(nr, nc)) { outcome = 'failed'; finalMsgZh = '快走出星球边界啦，先转个弯吧！'; finalMsgEn = 'Edge of the planet! Turn first!'; pushStep(b.id, 'err', finalMsgZh, finalMsgEn); return; }
+        const t = grid[nr][nc];
+        if (t === 'wall') { outcome = 'failed'; finalMsgZh = '砰！撞到陨石墙啦，需要转向绕开哦！'; finalMsgEn = 'Bonk! Hit a meteor wall!'; pushStep(b.id, 'err', finalMsgZh, finalMsgEn); return; }
+        if (t === 'water') { outcome = 'failed'; finalMsgZh = '扑通！掉进小河啦，试试用「跳跃」跨过去！'; finalMsgEn = 'Splash! Use Jump to cross water!'; pushStep(b.id, 'err', finalMsgZh, finalMsgEn); return; }
+        if (t === 'gate' && !gatesOpen) { outcome = 'failed'; finalMsgZh = '激光门还没开！先去踩开关并用「开关」积木！'; finalMsgEn = 'Gate is locked! Toggle a switch first!'; pushStep(b.id, 'err', finalMsgZh, finalMsgEn); return; }
+        pos = [nr, nc]; trail.push(pos.join(','));
+        handleLand(b.id, 'step', '比特向前走了一步', 'Bit moved forward 1 step');
+      } else if (k === 'turnLeft') {
+        actions++; dir = (dir + 3) % 4;
+        pushStep(b.id, 'step', `向左转，面向${DIR_LABELS.zh[dir]}`, `Turned left, facing ${DIR_LABELS.en[dir]}`);
+      } else if (k === 'turnRight') {
+        actions++; dir = (dir + 1) % 4;
+        pushStep(b.id, 'step', `向右转，面向${DIR_LABELS.zh[dir]}`, `Turned right, facing ${DIR_LABELS.en[dir]}`);
+      } else if (k === 'jump') {
+        actions++;
+        const mr = pos[0] + DIRS[dir][0], mc = pos[1] + DIRS[dir][1];
+        const lr = pos[0] + DIRS[dir][0]*2, lc = pos[1] + DIRS[dir][1]*2;
+        if (!inB(mr, mc) || !inB(lr, lc)) { outcome = 'failed'; finalMsgZh = '跳出星球边界啦！'; finalMsgEn = 'Jump lands out of bounds!'; pushStep(b.id, 'err', finalMsgZh, finalMsgEn); return; }
+        const mt = grid[mr][mc], lt = grid[lr][lc];
+        if (mt === 'wall' || lt === 'wall') { outcome = 'failed'; finalMsgZh = '陨石墙太高了跳不过去哦！'; finalMsgEn = 'Cannot jump over/into a wall!'; pushStep(b.id, 'err', finalMsgZh, finalMsgEn); return; }
+        if ((mt === 'gate' || lt === 'gate') && !gatesOpen) { outcome = 'failed'; finalMsgZh = '激光门太高了，必须先开开关！'; finalMsgEn = 'Locked gate blocks the jump!'; pushStep(b.id, 'err', finalMsgZh, finalMsgEn); return; }
+        if (lt === 'water') { outcome = 'failed'; finalMsgZh = '落脚点还是小河，扑通！'; finalMsgEn = 'Landed in water! Splash!'; pushStep(b.id, 'err', finalMsgZh, finalMsgEn); return; }
+        pos = [lr, lc]; trail.push(pos.join(','));
+        handleLand(b.id, 'jump', '咻！轻盈跳过 2 格！', 'Boing! Jumped 2 tiles!');
+      } else if (k === 'toggleSwitch') {
+        actions++;
+        if (grid[pos[0]][pos[1]] === 'switchTile') {
+          toggled.add(pos.join(',')); gatesOpen = true;
+          pushStep(b.id, 'sw', '咔哒！机关启动，激光门已打开！', 'Click! Switch ON — laser gates open!');
+        } else {
+          pushStep(b.id, 'step', '脚下没有开关，继续下一步', 'No switch here, continuing...');
+        }
+      } else if (k === 'repeatTimes') {
+        for (let i = 0; i < Math.max(1, Math.min(8, b.repeatCount || 3)); i++) {
+          if (outcome) break;
+          for (const c of (b.children || [])) { exec(c, depth); if (outcome) break; }
+        }
+      } else if (k === 'whileNotGoal') {
+        if (!b.children || !b.children.length) {
+          outcome = 'failed'; finalMsgZh = '「直到终点」里面是空的，先放积木进去！'; finalMsgEn = 'While loop is empty!';
+          pushStep(b.id, 'err', finalMsgZh, finalMsgEn); return;
+        }
+        let guard = 0;
+        while (!hasWon() && !outcome) {
+          if (++guard > 60 || actions >= 120) {
+            outcome = 'failed'; finalMsgZh = '循环停不下来啦！检查比特是不是原地打转？'; finalMsgEn = 'While loop stuck! Check your turn logic.';
+            pushStep(b.id, 'err', finalMsgZh, finalMsgEn); return;
+          }
+          const before = actions;
+          for (const c of b.children) { exec(c, depth); if (outcome) break; }
+          if (actions === before && !outcome) {
+            outcome = 'failed'; finalMsgZh = '循环没有执行任何动作！'; finalMsgEn = 'Loop ran zero actions!';
+            pushStep(b.id, 'err', finalMsgZh, finalMsgEn); return;
+          }
+        }
+      } else if (k === 'ifCondition') {
+        if (evalCond(b.condition)) for (const c of (b.children || [])) { exec(c, depth); if (outcome) break; }
+      } else if (k === 'ifElseCondition') {
+        const branch = evalCond(b.condition) ? (b.children || []) : (b.elseChildren || []);
+        for (const c of branch) { exec(c, depth); if (outcome) break; }
+      } else if (k === 'callFunction') {
+        if (depth >= 8) { outcome = 'failed'; finalMsgZh = '函数 F1 嵌套递归太深啦！'; finalMsgEn = 'Recursion limit reached!'; pushStep(b.id, 'err', finalMsgZh, finalMsgEn); return; }
+        for (const c of (funcBlocks || [])) { exec(c, depth + 1); if (outcome) break; }
+      }
+    };
+
+    for (const b of mainBlocks) { exec(b, 0); if (outcome) break; }
+    if (!outcome) {
+      if (hasWon()) {
+        outcome = 'victory'; finalMsgZh = '任务完成！比特太厉害了！'; finalMsgEn = 'Mission complete!';
+        pushStep(null, 'victory', finalMsgZh, finalMsgEn);
+      } else {
+        outcome = 'incomplete';
+        const miss = totalGems - collected.size;
+        finalMsgZh = miss > 0 ? `还差 ${miss} 颗星晶没收集完哦！` : '就差一点点！再加几块积木到终点旗帜吧！';
+        finalMsgEn = miss > 0 ? `${miss} crystal(s) left to collect!` : 'Almost there! Add blocks to reach the flag!';
+        pushStep(null, 'incomplete', finalMsgZh, finalMsgEn);
+      }
+    }
+    return { steps, outcome, finalMsgZh, finalMsgEn };
+  }
+
+  function emitCodeLines(mainBlocks, funcBlocks, codeLang, includeFunc) {
+    const lines = [];
+    const push = (txt, bid, indent) => lines.push({ num: lines.length + 1, text: '    '.repeat(indent) + txt, blockId: bid });
+    const py = codeLang === 'python';
+    const emit = (list, indent) => {
+      if (!list || !list.length) { push(py ? 'pass  # ...' : '// ...', null, indent); return; }
+      for (const b of list) {
+        const s = SENSORS.find(x => x.id === b.condition) || SENSORS[0];
+        if (b.kind === 'moveForward') push(py ? 'bit.move_forward()' : 'bit.moveForward()', b.id, indent);
+        else if (b.kind === 'turnLeft') push(py ? 'bit.turn_left()' : 'bit.turnLeft()', b.id, indent);
+        else if (b.kind === 'turnRight') push(py ? 'bit.turn_right()' : 'bit.turnRight()', b.id, indent);
+        else if (b.kind === 'jump') push('bit.jump()', b.id, indent);
+        else if (b.kind === 'toggleSwitch') push(py ? 'bit.toggle_switch()' : 'bit.toggleSwitch()', b.id, indent);
+        else if (b.kind === 'callFunction') push(py ? 'run_f1()' : 'runF1()', b.id, indent);
+        else if (b.kind === 'repeatTimes') {
+          push(py ? `for i in range(${b.repeatCount}):` : `for _ in 0..<${b.repeatCount} {`, b.id, indent);
+          emit(b.children, indent + 1);
+          if (!py) push('}', b.id, indent);
+        } else if (b.kind === 'whileNotGoal') {
+          push(py ? 'while not bit.at_goal():' : 'while !bit.atGoal() {', b.id, indent);
+          emit(b.children, indent + 1);
+          if (!py) push('}', b.id, indent);
+        } else if (b.kind === 'ifCondition') {
+          push(py ? `if bit.${s.py}:` : `if bit.${s.sw} {`, b.id, indent);
+          emit(b.children, indent + 1);
+          if (!py) push('}', b.id, indent);
+        } else if (b.kind === 'ifElseCondition') {
+          push(py ? `if bit.${s.py}:` : `if bit.${s.sw} {`, b.id, indent);
+          emit(b.children, indent + 1);
+          push(py ? 'else:' : '} else {', b.id, indent);
+          emit(b.elseChildren, indent + 1);
+          if (!py) push('}', b.id, indent);
+        }
+      }
+    };
+    if (includeFunc || (funcBlocks && funcBlocks.length)) {
+      push(py ? 'def run_f1():' : 'func runF1() {', null, 0);
+      emit(funcBlocks, 1);
+      if (!py) push('}', null, 0);
+      push('', null, 0);
+    }
+    if (!mainBlocks.length) push(py ? '# 点击下方积木开始编写程序' : '// Tap blocks below to code', null, 0);
+    else emit(mainBlocks, 0);
+    return lines;
+  }
+
+  // Block Tree Mutation Helpers
+  function insertBlockIn(target, main, func, newB) {
+    if (target.type === 'main') { main.push(newB); return; }
+    if (target.type === 'func') { func.push(newB); return; }
+    const dfs = (list) => {
+      for (const b of list) {
+        if (b.id === target.id) {
+          if (target.branch === 'else') b.elseChildren.push(newB);
+          else b.children.push(newB);
+          return true;
+        }
+        if (dfs(b.children) || dfs(b.elseChildren)) return true;
+      }
+      return false;
+    };
+    if (!dfs(main) && !dfs(func)) main.push(newB);
+  }
+  function deleteBlockIn(list, id) {
+    const idx = list.findIndex(b => b.id === id);
+    if (idx !== -1) { list.splice(idx, 1); return true; }
+    for (const b of list) { if (deleteBlockIn(b.children, id) || deleteBlockIn(b.elseChildren, id)) return true; }
+    return false;
+  }
+  function moveBlockIn(list, id, delta) {
+    const idx = list.findIndex(b => b.id === id);
+    if (idx !== -1) {
+      const t = idx + delta;
+      if (t >= 0 && t < list.length) { const tmp = list[idx]; list[idx] = list[t]; list[t] = tmp; }
+      return true;
+    }
+    for (const b of list) { if (moveBlockIn(b.children, id, delta) || moveBlockIn(b.elseChildren, id, delta)) return true; }
+    return false;
+  }
+  function findBlockIn(list, id) {
+    for (const b of list) {
+      if (b.id === id) return b;
+      const f = findBlockIn(b.children, id) || findBlockIn(b.elseChildren, id);
+      if (f) return f;
+    }
+    return null;
+  }
+
+  // =========================================================
+  // 5. VECTOR MASCOT SVG ("比特 Bit" with 5 stages & 6 accessories)
+  // =========================================================
+  function renderBotSVG(size = 84, mood = 'happy') {
+    const st = getStage();
+    const head = state.headAcc, neck = state.neckAcc;
+    let eyes = `<rect x="38" y="42" width="10" height="11" rx="4" fill="#38BDF8"/><rect x="72" y="42" width="10" height="11" rx="4" fill="#38BDF8"/>`;
+    let mouth = `<rect x="53" y="59" width="14" height="4" rx="2" fill="#38BDF8"/>`;
+    if (mood === 'cheering') {
+      eyes = `<path d="M36 50 Q43 40 50 50" stroke="#4ADE80" stroke-width="4" fill="none" stroke-linecap="round"/><path d="M70 50 Q77 40 84 50" stroke="#4ADE80" stroke-width="4" fill="none" stroke-linecap="round"/>`;
+      mouth = `<path d="M51 58 Q60 66 69 58" stroke="#4ADE80" stroke-width="3.5" fill="none" stroke-linecap="round"/>`;
+    } else if (mood === 'shocked') {
+      eyes = `<path d="M38 42 L48 52 M48 42 L38 52 M72 42 L82 52 M82 42 L72 52" stroke="#FB7185" stroke-width="3.5" stroke-linecap="round"/>`;
+      mouth = `<circle cx="60" cy="61" r="4" fill="#FB7185"/>`;
+    } else if (mood === 'thinking') {
+      eyes = `<circle cx="43" cy="47" r="5" fill="#FACC15"/><rect x="71" y="45" width="12" height="4" rx="2" fill="#FACC15"/>`;
+    }
+    const gid = 'g' + Math.random().toString(36).slice(2, 7);
+    return `<svg width="${size}" height="${size}" viewBox="0 0 120 120" class="bot-float shrink-0">
+      <defs><linearGradient id="${gid}" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="${st.top}"/><stop offset="100%" stop-color="${st.bot}"/></linearGradient></defs>
+      <circle cx="60" cy="64" r="50" fill="${st.top}" opacity="0.16"/>
+      ${neck === 'laserCape' ? `<rect x="20" y="72" width="80" height="38" rx="16" fill="#8B5CF6"/>` : ''}
+      ${head === 'aiHalo' ? `<ellipse cx="60" cy="14" rx="30" ry="7" fill="none" stroke="#FACC15" stroke-width="4"/>` : ''}
+      <!-- Antenna -->
+      <rect x="58" y="13" width="4" height="14" fill="#94A3B8"/>
+      <circle cx="60" cy="12" r="6.5" fill="${mood==='shocked'?'#EF4444':'#FACC15'}"/>
+      <!-- Body -->
+      <rect x="34" y="79" width="52" height="30" rx="14" fill="url(#${gid})" stroke="white" stroke-width="2"/>
+      <circle cx="46" cy="94" r="3.5" fill="#FDE047"/><rect x="53" y="91" width="14" height="6" rx="3" fill="white" opacity="0.85"/><circle cx="74" cy="94" r="3.5" fill="#4ADE80"/>
+      <!-- Scarf -->
+      ${neck === 'pixelScarf' ? `<rect x="32" y="74" width="56" height="10" rx="5" fill="#FF5A5F"/><rect x="70" y="78" width="11" height="20" rx="4" fill="#FF8A2B"/>` : ''}
+      <!-- Ears & Head -->
+      <rect x="17" y="42" width="10" height="22" rx="5" fill="${st.bot}"/>
+      <rect x="93" y="42" width="10" height="22" rx="5" fill="${st.bot}"/>
+      <rect x="24" y="25" width="72" height="54" rx="22" fill="url(#${gid})" stroke="white" stroke-width="2.5"/>
+      <!-- LED Visor -->
+      <rect x="32" y="34" width="56" height="36" rx="14" fill="#0F172A"/>
+      ${eyes}
+      <circle cx="40" cy="59" r="3" fill="#F472B6" opacity="0.7"/><circle cx="80" cy="59" r="3" fill="#F472B6" opacity="0.7"/>
+      ${mouth}
+      ${head === 'geekGlasses' ? `<rect x="34" y="39" width="22" height="16" rx="5" fill="none" stroke="#FACC15" stroke-width="2.8"/><rect x="64" y="39" width="22" height="16" rx="5" fill="none" stroke="#FACC15" stroke-width="2.8"/><line x1="56" y1="47" x2="64" y2="47" stroke="#FACC15" stroke-width="2.8"/>` : ''}
+      ${head === 'astroHelmet' ? `<rect x="20" y="21" width="80" height="62" rx="26" fill="#BAE6FD" fill-opacity="0.18" stroke="#38BDF8" stroke-width="3"/>` : ''}
+      ${head === 'antennaCrown' ? `<text x="60" y="25" text-anchor="middle" font-size="20">👑</text>` : ''}
+    </svg>`;
+  }
+
+  // =========================================================
+  // 6. STAGE GRID RENDERER
+  // =========================================================
+  function renderGridHTML(grid, step, clickable = false) {
+    const rows = grid.length, cols = grid[0].length;
+    const tilePx = Math.min(Math.floor(352 / cols), Math.floor(204 / rows), 46);
+    const collected = new Set(step.collected || []);
+    const toggled = new Set(step.toggled || []);
+    const trail = new Set(step.trail || []);
+    let cells = '';
+    for (let r = 0; r < rows; r++) {
+      for (let c = 0; c < cols; c++) {
+        const t = grid[r][c];
+        const k = `${r},${c}`;
+        const checker = (r + c) % 2 === 0;
+        let bg = checker ? '#F8FAFC' : '#EEF4FB';
+        let inner = '';
+        if (trail.has(k) && t !== 'wall' && t !== 'water') inner += `<span class="w-2.5 h-2.5 rounded-full bg-sky-400/35"></span>`;
+        if (t === 'wall') { bg = '#334155'; inner = `<span class="text-base">🪨</span>`; }
+        else if (t === 'water') { bg = '#0EA5E9'; inner = `<span class="text-base">🌊</span>`; }
+        else if (t === 'gem' && !collected.has(k)) { inner = `<span class="text-lg drop-shadow">💎</span>`; }
+        else if (t === 'switchTile') { inner = `<span class="w-7 h-7 rounded-lg flex items-center justify-center text-xs font-black text-white ${toggled.has(k)?'bg-emerald-500':'bg-orange-500'}">${toggled.has(k)?'✓':'⚡'}</span>`; }
+        else if (t === 'gate') { inner = step.gatesOpen ? `<span class="w-7 h-7 rounded-lg border-2 border-dashed border-emerald-500/70"></span>` : `<span class="w-7 h-7 rounded-lg bg-red-500 text-white flex items-center justify-center text-xs">🔒</span>`; }
+        else if (t === 'portal') { inner = `<span class="w-7 h-7 rounded-full bg-gradient-to-br from-cyan-300 to-indigo-500 flex items-center justify-center text-sm shadow">🌀</span>`; }
+        else if (t === 'goal') { inner = `<span class="w-8 h-8 rounded-full bg-emerald-500/20 flex items-center justify-center text-lg">🏁</span>`; }
+        cells += `<div ${clickable ? `data-paint="${r},${c}"` : ''} style="width:${tilePx}px;height:${tilePx}px;background:${bg}" class="relative flex items-center justify-center border border-slate-200/60 select-none ${clickable?'cursor-pointer hover:brightness-95':''}">${inner}</div>`;
+      }
+    }
+    const bx = step.pos[1] * tilePx + tilePx / 2;
+    const by = step.pos[0] * tilePx + tilePx / 2;
+    const mood = step.event === 'victory' ? 'cheering' : (step.event === 'err' ? 'shocked' : 'happy');
+    return `<div class="flex justify-center py-1">
+      <div class="relative rounded-2xl overflow-hidden border-2 border-slate-300 shadow-md" style="width:${cols*tilePx}px;height:${rows*tilePx}px;display:grid;grid-template-columns:repeat(${cols},${tilePx}px)">
+        ${cells}
+        <div style="left:${bx}px;top:${by}px;width:${tilePx*0.9}px;height:${tilePx*0.9}px;transform:translate(-50%,-50%);transition:left 0.24s cubic-bezier(.34,1.56,.64,1),top 0.24s cubic-bezier(.34,1.56,.64,1)" class="absolute pointer-events-none flex items-center justify-center">
+          <div class="w-full h-full rounded-full bg-white/95 shadow flex items-center justify-center relative">
+            ${renderBotSVG(Math.round(tilePx*0.76), mood)}
+            <span style="transform:rotate(${DIR_ANGLES[step.dir]}deg) translateX(${tilePx*0.44}px)" class="absolute text-[10px] text-orange-500 font-black">▶</span>
+          </div>
+        </div>
+      </div>
+    </div>`;
+  }
+
+  // =========================================================
+  // 7. SHARED BLOCK & CODE EDITOR RENDERER
+  // =========================================================
+  function renderBlockTree(list, target, activeBlockId, prefix) {
+    if (!list.length) {
+      return `<div class="text-center py-6 text-slate-400 text-xs font-bold">👇 ${T('点击下方彩色积木开始拼程序','Tap colorful blocks below to code')}</div>`;
+    }
+    return list.map(b => {
+      const m = BLOCK_META[b.kind];
+      const active = activeBlockId === b.id;
+      const sObj = SENSORS.find(x => x.id === b.condition) || SENSORS[0];
+      const thenSel = target.type === 'container' && target.id === b.id && target.branch === 'then';
+      const elseSel = target.type === 'container' && target.id === b.id && target.branch === 'else';
+      return `<div class="space-y-1">
+        <div style="background:${m.hex};border-color:${active?'#FACC15':m.deep}" class="rounded-xl border-2 px-2.5 py-1.5 flex items-center gap-1.5 text-white text-xs font-extrabold ${active?'ring-2 ring-yellow-300 shadow-md':''}">
+          <span>${m.icon}</span>
+          <span class="truncate">${state.lang==='zh'?m.fullZh:m.fullEn}</span>
+          ${b.kind==='repeatTimes' ? `<div class="flex items-center gap-1 ml-1"><button data-${prefix}-rep="${b.id},-1" class="w-5 h-5 rounded-full bg-black/20 font-black">-</button><span class="bg-white text-orange-700 px-1.5 py-0.5 rounded-full text-[11px]">${b.repeatCount}×</span><button data-${prefix}-rep="${b.id},1" class="w-5 h-5 rounded-full bg-black/20 font-black">+</button></div>` : ''}
+          ${(b.kind==='ifCondition'||b.kind==='ifElseCondition') ? `<button data-${prefix}-cond="${b.id}" class="bg-white text-emerald-700 px-2 py-0.5 rounded-full text-[10px] font-black ml-1">${state.lang==='zh'?sObj.zh:sObj.en} ↻</button>` : ''}
+          <div class="ml-auto flex items-center gap-1 shrink-0">
+            <button data-${prefix}-mv="${b.id},-1" class="w-5 h-5 rounded-full bg-black/20 text-[10px]">↑</button>
+            <button data-${prefix}-mv="${b.id},1" class="w-5 h-5 rounded-full bg-black/20 text-[10px]">↓</button>
+            <button data-${prefix}-del="${b.id}" class="w-5 h-5 rounded-full bg-black/30 text-[10px]">✕</button>
+          </div>
+        </div>
+        ${m.container ? `<div class="pl-3 ml-1 border-l-2 space-y-1" style="border-color:${m.hex}88">
+          ${b.children.length ? renderBlockTree(b.children, target, activeBlockId, prefix) : ''}
+          <button data-${prefix}-tgt="container:${b.id}:then" class="w-full text-left px-2.5 py-1 rounded-lg text-[11px] font-bold border border-dashed ${thenSel?'bg-blue-50 border-blue-500 text-blue-700':'bg-slate-50 border-slate-300 text-slate-500'}">
+            ${thenSel ? '🎯 ' + T('当前插入点：点下方积木放入这里','Selected: tap blocks below') : '+ ' + T('点此往内部放入积木','Tap to insert inside')}
+          </button>
+        </div>` : ''}
+        ${m.hasElse ? `<div class="pl-1"><span class="inline-block px-2 py-0.5 rounded-full text-[10px] font-black text-white" style="background:${m.deep}">${T('否则 Else','Else')}</span></div>
+        <div class="pl-3 ml-1 border-l-2 space-y-1" style="border-color:${m.deep}88">
+          ${b.elseChildren.length ? renderBlockTree(b.elseChildren, target, activeBlockId, prefix) : ''}
+          <button data-${prefix}-tgt="container:${b.id}:else" class="w-full text-left px-2.5 py-1 rounded-lg text-[11px] font-bold border border-dashed ${elseSel?'bg-emerald-50 border-emerald-500 text-emerald-700':'bg-slate-50 border-slate-300 text-slate-500'}">
+            ${elseSel ? '🎯 ' + T('当前插入点（否则分支）','Selected (Else branch)') : '+ ' + T('点此往「否则」里加积木','Tap to insert into Else')}
+          </button>
+        </div>` : ''}
+      </div>`;
+    }).join('');
+  }
+
+  function renderCodeBox(main, func, codeLang, activeBlockId, includeFunc, prefix) {
+    const lines = emitCodeLines(main, func, codeLang, includeFunc);
+    const colorOf = (t) => {
+      const tr = t.trim();
+      if (tr.startsWith('#') || tr.startsWith('//') || tr.startsWith('pass')) return '#64748B';
+      if (tr.startsWith('for ') || tr.startsWith('while ')) return '#FB923C';
+      if (tr.startsWith('if ') || tr.startsWith('else') || tr.startsWith('} else')) return '#4ADE80';
+      if (tr.startsWith('def ') || tr.startsWith('func ') || tr.startsWith('run_')) return '#F472B6';
+      return '#7DD3FC';
+    };
+    return `<div class="bg-[#0F172A] rounded-2xl border border-slate-700 overflow-hidden flex flex-col h-full">
+      <div class="bg-[#1E293B] px-2.5 py-1.5 flex items-center justify-between">
+        <div class="flex gap-1"><span class="w-2 h-2 rounded-full bg-red-400"></span><span class="w-2 h-2 rounded-full bg-amber-400"></span><span class="w-2 h-2 rounded-full bg-emerald-400"></span></div>
+        <div class="flex gap-1">
+          ${['python','swift'].map(l => `<button data-${prefix}-clang="${l}" class="px-2 py-0.5 rounded-full text-[10px] font-bold code-font ${codeLang===l?'bg-sky-400 text-slate-900':'bg-white/10 text-slate-400'}">${l==='python'?'Python':'Swift'}</button>`).join('')}
+        </div>
+      </div>
+      <div class="p-2 overflow-auto flex-1 code-font text-[11px] leading-relaxed">
+        ${lines.map(ln => {
+          const act = ln.blockId && ln.blockId === activeBlockId;
+          return `<div class="flex gap-2 px-1 rounded ${act?'bg-yellow-400/25':''}">
+            <span class="w-4 text-right select-none ${act?'text-yellow-300 font-bold':'text-slate-500'}">${ln.num}</span>
+            <span style="color:${colorOf(ln.text)}" class="whitespace-pre">${ln.text.replace(/</g,'&lt;')}</span>
+          </div>`;
+        }).join('')}
+      </div>
+    </div>`;
+  }
+
+  function renderEditorSuite({ main, func, tab, target, allowFunc, editorMode, codeLang, activeBlockId, allowed, par, prefix }) {
+    const total = countBlocks(main) + countBlocks(func);
+    const rootList = tab === 'main' ? main : func;
+    const isRootTgt = (tab === 'main' && target.type === 'main') || (tab === 'func' && target.type === 'func');
+    const blocksPane = `<div class="bg-white rounded-2xl border border-slate-200 p-2 overflow-y-auto h-full space-y-1.5">
+      <button data-${prefix}-tgt="${tab}" class="w-full text-left px-2 py-1 rounded-lg text-[11px] font-extrabold ${isRootTgt?'bg-blue-50 text-blue-600':'text-slate-400'}">
+        ${isRootTgt?'🎯':'↳'} ${tab==='main' ? T('主程序入口（点此追加到末尾）','Main Program (append)') : T('魔法函数 F1 定义区','Function F1 Body')}
+      </button>
+      ${renderBlockTree(rootList, target, activeBlockId, prefix)}
+    </div>`;
+    const codePane = renderCodeBox(main, func, codeLang, activeBlockId, allowFunc, prefix);
+    return `<div class="space-y-2">
+      <div class="flex items-center gap-1.5">
+        <div class="bg-slate-200/80 p-0.5 rounded-full flex text-[11px] font-extrabold">
+          ${[['blocks','积木','Blocks'],['dual','双屏','Split'],['code','代码','Code']].map(([m,zh,en]) =>
+            `<button data-${prefix}-emode="${m}" class="px-2.5 py-1 rounded-full ${editorMode===m?'bg-blue-500 text-white shadow-sm':'text-slate-600'}">${T(zh,en)}</button>`
+          ).join('')}
+        </div>
+        <div class="ml-auto flex items-center gap-1.5">
+          ${par ? `<span class="px-2.5 py-1 rounded-full text-[11px] font-black ${total<=par?'bg-emerald-100 text-emerald-700':'bg-orange-100 text-orange-700'}">🧩 ${total}/${par}</span>` : ''}
+          <button data-${prefix}-clear="1" class="w-7 h-7 rounded-full bg-slate-100 text-slate-500 text-xs font-bold">🗑</button>
+        </div>
+      </div>
+      ${allowFunc ? `<div class="grid grid-cols-2 gap-1.5">
+        <button data-${prefix}-wtab="main" class="py-1.5 rounded-xl text-xs font-extrabold ${tab==='main'?'bg-blue-500 text-white':'bg-slate-100 text-slate-600'}">▶ ${T('主程序 Main','Main')} (${main.length})</button>
+        <button data-${prefix}-wtab="func" class="py-1.5 rounded-xl text-xs font-extrabold ${tab==='func'?'bg-pink-500 text-white':'bg-slate-100 text-slate-600'}">🪄 ${T('函数 F1','Func F1')} (${func.length})</button>
+      </div>` : ''}
+      <div class="${editorMode==='dual'?'grid grid-cols-2 gap-1.5':''}" style="height: 176px;">
+        ${editorMode==='blocks' ? blocksPane : (editorMode==='code' ? codePane : blocksPane + codePane)}
+      </div>
+      <div class="flex gap-1.5 overflow-x-auto no-scrollbar pb-1">
+        ${allowed.map(k => {
+          const m = BLOCK_META[k];
+          return `<button data-${prefix}-add="${k}" style="background:${m.hex};box-shadow:0 3px 0 ${m.deep}" class="chunky shrink-0 px-3 py-2 rounded-xl text-white text-xs font-extrabold flex items-center gap-1">${m.icon} ${state.lang==='zh'?m.zh:m.en}</button>`;
+        }).join('')}
+      </div>
+    </div>`;
+  }
+
+  // =========================================================
+  // 8. SCREEN RENDERERS
+  // =========================================================
+  function showToast(msg) {
+    const el = document.getElementById('toastEl');
+    el.textContent = msg;
+    el.classList.remove('hidden');
+    clearTimeout(el._t);
+    el._t = setTimeout(() => el.classList.add('hidden'), 2000);
+  }
+
+  function renderOnboarding() {
+    document.getElementById('tabBar').classList.add('hidden');
+    document.getElementById('screenRoot').innerHTML = `<div class="flex-1 overflow-y-auto px-5 py-4 space-y-4 bg-gradient-to-b from-sky-50 to-[#F4F7FC]">
+      <div class="flex justify-end">
+        <div class="bg-white border border-slate-200 rounded-full p-0.5 flex text-xs font-bold">
+          <button data-setlang="zh" class="px-3 py-1 rounded-full ${state.lang==='zh'?'bg-blue-500 text-white':'text-slate-500'}">简体中文</button>
+          <button data-setlang="en" class="px-3 py-1 rounded-full ${state.lang==='en'?'bg-blue-500 text-white':'text-slate-500'}">English</button>
+        </div>
+      </div>
+      <div class="flex flex-col items-center text-center space-y-1">
+        ${renderBotSVG(112, 'cheering')}
+        <h1 class="text-2xl font-black text-slate-800">${T('欢迎来到「码趣星」','Welcome to CodePlanet')}</h1>
+        <p class="text-xs font-semibold text-slate-500">${T('从图标积木到 Python 与 AI，和比特一起玩转编程！','From icon blocks to Python & AI — code with Bit!')}</p>
+      </div>
+      <div class="space-y-1">
+        <label class="text-xs font-bold text-slate-500">${T('小小编程家昵称','Coder Nickname')}</label>
+        <input id="nickInput" value="${state.nickname}" placeholder="${T('例如：乐乐、星仔（可不填）','e.g. Leo, Mia (optional)')}" class="w-full px-3.5 py-2.5 rounded-xl bg-white border border-slate-200 text-sm font-bold outline-none focus:border-blue-400"/>
+      </div>
+      <div class="space-y-2">
+        <div class="text-xs font-bold text-slate-500">${T('选择起始年级（随时可切换）','Pick Starting Grade (switch anytime)')}</div>
+        <div class="grid grid-cols-2 gap-2.5">
+          ${GRADES.map(g => {
+            const sel = state.grade === g.id;
+            return `<button data-pickgrade="${g.id}" style="background:${sel?g.hex:'#fff'};border-color:${sel?g.deep:'#E2EAF2'}" class="p-3 rounded-2xl border-2 text-left transition">
+              <div class="flex justify-between items-center"><span class="text-lg">${g.icon}</span>${sel?'<span class="text-white text-xs font-black">✓</span>':''}</div>
+              <div class="text-base font-black mt-1 ${sel?'text-white':'text-slate-800'}">${state.lang==='zh'?g.zh:g.en}</div>
+              <div class="text-[11px] font-semibold mt-0.5 leading-snug ${sel?'text-white/90':'text-slate-500'}">${state.lang==='zh'?g.sumZh:g.sumEn}</div>
+            </button>`;
+          }).join('')}
+        </div>
+      </div>
+      <button id="startAppBtn" style="background:${getGradeObj().hex};box-shadow:0 4px 0 ${getGradeObj().deep}" class="chunky w-full py-3.5 rounded-2xl text-white font-black text-base">
+        ${T(`开启${getGradeObj().zh}编程冒险 →`,`Start ${getGradeObj().en} Adventure →`)}
+      </button>
+    </div>`;
+  }
+
+  function gradeMastery(gId) {
+    const lvls = ALL_LEVELS.filter(l => l.grade === gId);
+    const done = lvls.filter(l => (state.levelStars[l.id] || 0) > 0).length;
+    return lvls.length ? Math.round((done / lvls.length) * 100) : 0;
+  }
+
+  function isLevelUnlocked(lvl) {
+    const lvls = ALL_LEVELS.filter(l => l.grade === lvl.grade);
+    const idx = lvls.findIndex(x => x.id === lvl.id);
+    if (idx <= 0) return true;
+    return (state.levelStars[lvls[idx - 1].id] || 0) > 0;
+  }
+
+  function renderMapTab() {
+    const g = getGradeObj();
+    const units = UNITS.filter(u => u.grade === g.id);
+    const prog = gradeMastery(g.id);
+    const goalRatio = Math.min(100, Math.round((state.dailyCleared / Math.max(1, state.dailyGoal)) * 100));
+    return `<div class="bg-white/95 border-b border-slate-200 px-3.5 py-2.5 flex items-center gap-1.5 shrink-0">
+      <button id="openGradeBtn" style="background:${g.hex}" class="px-3 py-1.5 rounded-full text-white text-xs font-black flex items-center gap-1">${g.icon} ${state.lang==='zh'?g.zh:g.en} ▾</button>
+      <div class="ml-auto flex items-center gap-1.5 text-xs font-black">
+        <span class="px-2 py-1 rounded-full bg-slate-100">🔥 ${state.streak}</span>
+        <span class="px-2 py-1 rounded-full bg-slate-100">❤️ ${state.hearts}</span>
+        <span class="px-2 py-1 rounded-full bg-slate-100">🪙 ${state.coins}</span>
+        <button data-togglelang="1" class="px-2 py-1 rounded-full bg-blue-50 text-blue-600 text-[11px]">${state.lang==='zh'?'中':'EN'}</button>
+      </div>
+    </div>
+    <div class="flex-1 overflow-y-auto px-4 py-3.5 space-y-4" style="background:linear-gradient(180deg, ${g.soft} 0%, #F4F7FC 45%)">
+      <!-- Planet Hero -->
+      <div style="background:linear-gradient(135deg, ${g.hex}, ${g.deep})" class="rounded-3xl p-4 text-white shadow-lg flex items-center gap-3">
+        ${renderBotSVG(68, 'happy')}
+        <div class="flex-1 min-w-0">
+          <div class="text-lg font-black">${state.lang==='zh'?g.planetZh:g.planetEn}</div>
+          <div class="text-[11px] font-semibold opacity-90">${state.lang==='zh'?g.sumZh:g.sumEn}</div>
+          <div class="mt-2 flex items-center gap-2">
+            <div class="flex-1 h-2 rounded-full bg-white/30 overflow-hidden"><div class="h-full bg-white rounded-full" style="width:${Math.max(8, prog)}%"></div></div>
+            <span class="text-[11px] font-black">${prog}%</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- Daily Goal -->
+      <div class="bg-white rounded-2xl border border-slate-200 p-3 flex items-center gap-3 shadow-sm">
+        <div class="w-10 h-10 rounded-full bg-amber-100 flex items-center justify-center text-lg">${state.dailyCleared>=state.dailyGoal?'🏆':'⚡'}</div>
+        <div class="flex-1">
+          <div class="flex justify-between text-xs font-extrabold"><span>${T('今日编程目标','Daily Coding Goal')}</span><span class="text-blue-600">${state.dailyCleared}/${state.dailyGoal} ${T('关','lvls')}</span></div>
+          <div class="h-2 rounded-full bg-slate-200 mt-1.5 overflow-hidden"><div class="h-full rounded-full ${state.dailyCleared>=state.dailyGoal?'bg-emerald-500':'bg-blue-500'}" style="width:${Math.max(8,goalRatio)}%"></div></div>
+        </div>
+      </div>
+
+      <!-- Winding Planet Units -->
+      ${units.map(u => `<div class="space-y-4">
+        <div class="bg-white rounded-2xl border border-slate-200 p-3 flex items-center gap-3 shadow-sm">
+          <div style="background:${g.soft}" class="w-10 h-10 rounded-xl flex items-center justify-center text-xl">${u.icon}</div>
+          <div>
+            <div class="text-sm font-black text-slate-800">${T(`第 ${u.unitIndex} 单元 · ${u.titleZh}`,`Unit ${u.unitIndex} · ${u.titleEn}`)}</div>
+            <div class="text-[11px] font-semibold text-slate-500">${state.lang==='zh'?u.subZh:u.subEn}</div>
+          </div>
+        </div>
+        <div class="flex flex-col items-center gap-5 py-1">
+          ${u.levels.map((lvl, idx) => {
+            const shift = idx === 0 ? -42 : (idx === 1 ? 46 : 0);
+            const unl = isLevelUnlocked(lvl);
+            const st = state.levelStars[lvl.id] || 0;
+            const bg = !unl ? '#E2E8F0' : (lvl.kind === 'boss' ? '#FFC800' : g.hex);
+            const sh = !unl ? '#CBD5E1' : (lvl.kind === 'boss' ? '#D99E00' : g.deep);
+            const ic = !unl ? '🔒' : (lvl.kind === 'boss' ? '👑' : (lvl.isDebug ? '🐞' : '▶'));
+            return `<div style="transform:translateX(${shift}px)" class="flex flex-col items-center">
+              <button data-openlvl="${lvl.id}" style="background:${bg};box-shadow:0 6px 0 ${sh}" class="chunky w-[72px] h-[72px] rounded-full border-4 border-white flex items-center justify-center text-2xl text-white font-black">${ic}</button>
+              <div class="text-xs mt-1.5 tracking-widest">${[1,2,3].map(n => `<span class="${n<=st?'text-amber-400':'text-slate-300'}">★</span>`).join('')}</div>
+              <div class="text-xs font-extrabold ${unl?'text-slate-800':'text-slate-400'}">${state.lang==='zh'?lvl.titleZh:lvl.titleEn}</div>
+              <span class="text-[10px] font-bold px-2 py-0.5 rounded-full bg-white text-slate-500 mt-0.5 border border-slate-100">${state.lang==='zh'?lvl.tagZh:lvl.tagEn}</span>
+            </div>`;
+          }).join('')}
+        </div>
+      </div>`).join('')}
+    </div>`;
+  }
+
+  function renderSandboxTab() {
+    const brushes = [
+      ['start','🤖','起点','Start'], ['empty','⬜','星砖','Floor'], ['wall','🪨','陨石','Wall'],
+      ['water','🌊','小河','Water'], ['gem','💎','星晶','Gem'], ['switchTile','⚡','开关','Switch'],
+      ['gate','🔒','激光门','Gate'], ['portal','🌀','传送门','Portal'], ['goal','🏁','终点','Goal'],
+    ];
+    return `<div class="bg-white border-b border-slate-200 px-3.5 py-2.5 flex items-center justify-between shrink-0">
+      <div>
+        <div class="text-base font-black text-slate-800">${T('自由创作工坊','Creative Studio')}</div>
+        <div class="text-[11px] font-semibold text-slate-500">${T('自制迷宫 · 全积木 · 导出 Python','Paint maps · All blocks · Export Python')}</div>
+      </div>
+      <div class="flex gap-1.5">
+        <button id="sbOpenSaved" class="px-2.5 py-1.5 rounded-full bg-blue-50 text-blue-600 text-xs font-extrabold">📁 ${state.savedProjects.length}</button>
+        <button id="sbSaveBtn" class="px-3 py-1.5 rounded-full bg-emerald-500 text-white text-xs font-extrabold">${T('保存','Save')}</button>
+      </div>
+    </div>
+    <div class="flex-1 overflow-y-auto px-3.5 py-3 space-y-2.5">
+      <div class="grid grid-cols-2 gap-2">
+        <button data-sbmode="build" class="py-2 rounded-xl text-xs font-extrabold border-2 ${sb.mode==='build'?'bg-blue-500 text-white border-blue-700':'bg-white text-slate-600 border-slate-200'}">🎨 ${T('1. 画地图画板','1. Map Painter')}</button>
+        <button data-sbmode="code" class="py-2 rounded-xl text-xs font-extrabold border-2 ${sb.mode==='code'?'bg-blue-500 text-white border-blue-700':'bg-white text-slate-600 border-slate-200'}">▶ ${T('2. 编程与运行','2. Code & Play')}</button>
+      </div>
+
+      ${renderGridHTML(sb.grid, sb.step, sb.mode === 'build')}
+
+      ${sb.mode === 'build' ? `<div class="bg-white rounded-2xl border border-slate-200 p-3 space-y-2.5">
+        <input id="sbNameInput" value="${sb.name}" placeholder="${T('给你的作品起个名字（如：超级迷宫）','Name your world (e.g. Mega Maze)')}" class="w-full px-3 py-2 rounded-xl bg-slate-50 border border-slate-200 text-xs font-bold outline-none"/>
+        <div class="grid grid-cols-3 gap-1.5">
+          ${brushes.map(([id, ic, zh, en]) => {
+            const act = (id === 'start' && sb.placingStart) || (!sb.placingStart && sb.brush === id);
+            return `<button data-sbbrush="${id}" class="py-2 rounded-xl border text-xs font-extrabold flex items-center justify-center gap-1 ${act?'bg-orange-500 text-white border-orange-600':'bg-slate-50 text-slate-700 border-slate-200'}">${ic} ${T(zh,en)}</button>`;
+          }).join('')}
+        </div>
+        <div class="text-[11px] font-bold text-slate-500">${T('一键套用创意模板：','Starter Templates:')}</div>
+        <div class="flex gap-1.5 overflow-x-auto no-scrollbar">
+          ${SANDBOX_TEMPLATES.map((tpl, i) => `<button data-sbtpl="${i}" class="shrink-0 px-3 py-1.5 rounded-full bg-violet-50 text-violet-700 text-xs font-extrabold border border-violet-200">✨ ${state.lang==='zh'?tpl.nameZh:tpl.nameEn}</button>`).join('')}
+        </div>
+      </div>` : `<div class="space-y-2">
+        <div class="flex gap-1.5">
+          <button id="sbRunBtn" style="background:#22C55E;box-shadow:0 3px 0 #159A45" class="chunky flex-1 py-2.5 rounded-xl text-white text-xs font-black">${sb.running?T('运行中...','Running...'):'▶ ' + T('运行作品','Run Creation')}</button>
+          <button id="sbResetBtn" class="px-3.5 py-2.5 rounded-xl bg-white border border-slate-200 text-xs font-black">↺</button>
+          <button id="sbCopyBtn" class="px-3 py-2.5 rounded-xl bg-violet-100 text-violet-700 text-xs font-black">📋 ${sb.codeLang==='python'?'Python':'Swift'}</button>
+        </div>
+        <div class="bg-white rounded-xl border border-slate-200 px-3 py-2 text-xs font-bold text-slate-700">💬 ${state.lang==='zh'?sb.step.msgZh:sb.step.msgEn}</div>
+        ${renderEditorSuite({ main: sb.main, func: sb.func, tab: sb.tab, target: sb.target, allowFunc: true, editorMode: sb.editorMode, codeLang: sb.codeLang, activeBlockId: sb.step.activeBlockId, allowed: ALL_BLOCKS, par: null, prefix: 'sb' })}
+      </div>`}
+    </div>`;
+  }
+
+  function renderChallengeTab() {
+    const daily = getDailyLevel();
+    const dailyDone = state.completedDaily.includes(todayKey());
+    return `<div class="flex-1 overflow-y-auto px-4 py-4 space-y-4">
+      <div>
+        <h2 class="text-xl font-black text-slate-800">${T('编程挑战营','Coding Arena')}</h2>
+        <p class="text-xs font-semibold text-slate-500">${T('每日一题 · AI 实验室 · 捉虫特训 · 60秒思维赛','Daily Puzzle · AI Lab · Bug Hunter · 60s Sprint')}</p>
+      </div>
+
+      <!-- Daily Hero -->
+      <div style="background:linear-gradient(135deg,#FF8A2B,#F59E0B)" class="rounded-3xl p-4 text-white shadow-lg space-y-2.5">
+        <div class="flex justify-between items-center text-[11px] font-black">
+          <span class="px-2.5 py-1 rounded-full bg-white/20 code-font">📅 ${todayKey()}</span>
+          <span class="px-2.5 py-1 rounded-full bg-black/15">${dailyDone ? '✅ ' + T('今日已完成','Cleared') : '+35 🪙 · +1 🔋'}</span>
+        </div>
+        <div class="text-lg font-black">${state.lang==='zh'?daily.titleZh:daily.titleEn}</div>
+        <div class="text-xs opacity-95 font-semibold">${state.lang==='zh'?daily.objZh:daily.objEn}</div>
+        <button id="playDailyBtn" style="box-shadow:0 4px 0 #D97706" class="chunky w-full py-2.5 rounded-2xl bg-white text-orange-600 font-black text-sm">⚡ ${dailyDone?T('再次挑战今日题','Replay Daily'):T('立即挑战每日一题','Play Daily Challenge')}</button>
+      </div>
+
+      <!-- AI Lab & 60s Sprint -->
+      <div class="grid grid-cols-2 gap-2.5">
+        <button id="openAILabBtn" class="bg-white rounded-2xl border border-slate-200 p-3.5 text-left space-y-1.5 shadow-sm hover:border-violet-400">
+          <div class="flex justify-between items-center"><span class="text-2xl">🧠</span><span class="text-xs font-black text-violet-600">${state.completedAI.length}/${AI_SCENARIOS.length}</span></div>
+          <div class="text-sm font-black text-slate-800">${T('AI 训练实验室','AI Mini-Lab')}</div>
+          <div class="text-[11px] font-semibold text-slate-500 leading-snug">${T('贴标签、看分界线、教比特认世界！','Label data & train Bit’s AI!')}</div>
+        </button>
+        <button id="openSprintBtn" class="bg-white rounded-2xl border border-slate-200 p-3.5 text-left space-y-1.5 shadow-sm hover:border-sky-400">
+          <div class="flex justify-between items-center"><span class="text-2xl">⚡</span><span class="text-xs font-black text-sky-600">${T('最高','Best')} ${state.bestSprint}</span></div>
+          <div class="text-sm font-black text-slate-800">${T('60秒思维赛','60s CS Sprint')}</div>
+          <div class="text-[11px] font-semibold text-slate-500 leading-snug">${T('二进制、算法与 AI 趣味快问快答！','Fast binary, Python & AI quiz!')}</div>
+        </button>
+      </div>
+
+      <!-- Debug Camp -->
+      <div class="bg-white rounded-3xl border border-slate-200 p-3.5 space-y-2.5 shadow-sm">
+        <div class="flex items-center justify-between">
+          <div>
+            <div class="text-sm font-black text-slate-800">🐞 ${T('Debug 捉虫特训营','Debug Bug-Hunter Camp')}</div>
+            <div class="text-[11px] font-semibold text-slate-500">${T('修好故障程序免费回 +1 红心！','Fix broken code for +1 Heart free!')}</div>
+          </div>
+          <span class="text-xs font-black text-red-500">${state.clearedDebug.length}/${DEBUG_LEVELS.length}</span>
+        </div>
+        <div class="space-y-2">
+          ${DEBUG_LEVELS.map(d => {
+            const done = state.clearedDebug.includes(d.id);
+            return `<button data-opendbg="${d.id}" class="w-full p-2.5 rounded-2xl bg-slate-50 border border-slate-200 flex items-center gap-2.5 text-left hover:bg-red-50/40">
+              <span class="w-9 h-9 rounded-full flex items-center justify-center text-base ${done?'bg-emerald-100':'bg-red-100'}">${done?'✅':'🐞'}</span>
+              <div class="flex-1 min-w-0">
+                <div class="text-xs font-black text-slate-800">${state.lang==='zh'?d.titleZh:d.titleEn}</div>
+                <div class="text-[11px] text-slate-500 truncate">${state.lang==='zh'?d.objZh:d.objEn}</div>
+              </div>
+              <span class="text-slate-400 text-xs font-bold">›</span>
+            </button>`;
+          }).join('')}
+        </div>
+      </div>
+    </div>`;
+  }
+
+  let buddyQuote = { zh: '哔哔！点我头顶打个招呼，或喂我一颗能量电池升级吧！', en: 'Beep boop! Tap me to chat, or feed me an Energy Battery!' };
+  let buddyMood = 'happy';
+
+  function renderBuddyTab() {
+    const st = getStage();
+    const nxt = STAGES.find(x => x.lv === st.lv + 1);
+    const pct = nxt ? Math.min(100, Math.round(((state.xp - st.minXP) / Math.max(1, nxt.minXP - st.minXP)) * 100)) : 100;
+    return `<div class="flex-1 overflow-y-auto px-4 py-4 space-y-4 bg-gradient-to-b from-sky-50 to-[#F4F7FC]">
+      <div class="flex items-center justify-between">
+        <div>
+          <h2 class="text-xl font-black text-slate-800">${T('机器宠 · 比特','Robot Buddy · Bit')}</h2>
+          <div class="text-xs font-bold text-blue-600">Lv.${st.lv} ${state.lang==='zh'?st.zh:st.en}</div>
+        </div>
+        <div class="flex gap-1.5 text-xs font-black">
+          <span class="px-2.5 py-1 rounded-full bg-white border border-slate-200">🔋 ${state.batteries}</span>
+          <span class="px-2.5 py-1 rounded-full bg-white border border-slate-200">🪙 ${state.coins}</span>
+        </div>
+      </div>
+
+      <div class="bg-white rounded-3xl border border-slate-200 p-4 flex flex-col items-center space-y-3 shadow-sm">
+        <button id="petBotBtn" class="cursor-pointer">${renderBotSVG(134, buddyMood)}</button>
+        <div class="w-full bg-slate-100 rounded-2xl px-3.5 py-2.5 text-center text-xs font-bold text-slate-700">${state.lang==='zh'?buddyQuote.zh:buddyQuote.en}</div>
+        <div class="w-full space-y-1">
+          <div class="flex justify-between text-[11px] font-black"><span class="text-slate-700">Lv.${st.lv} ${state.lang==='zh'?st.zh:st.en}</span><span class="text-violet-600">${nxt ? `${state.xp}/${nxt.minXP} XP` : `MAX · ${state.xp} XP`}</span></div>
+          <div class="h-2.5 rounded-full bg-slate-200 overflow-hidden"><div class="h-full rounded-full bg-gradient-to-r from-blue-500 to-violet-500" style="width:${Math.max(8,pct)}%"></div></div>
+        </div>
+        <div class="grid grid-cols-2 gap-2 w-full">
+          <button id="feedBtn" style="background:${state.batteries>0?'#22C55E':'#CBD5E1'};box-shadow:0 3px 0 ${state.batteries>0?'#159A45':'#94A3B8'}" class="chunky py-2.5 rounded-xl text-white text-xs font-black">🔋 ${T(`喂电池 (${state.batteries})`,`Feed (${state.batteries})`)}</button>
+          <button id="buyBatBtn" style="background:${state.coins>=25?'#FF8A2B':'#CBD5E1'};box-shadow:0 3px 0 ${state.coins>=25?'#D6640E':'#94A3B8'}" class="chunky py-2.5 rounded-xl text-white text-xs font-black">+ ${T('买电池 25🪙','Buy 25🪙')}</button>
+        </div>
+      </div>
+
+      <div class="bg-white rounded-3xl border border-slate-200 p-4 space-y-3 shadow-sm">
+        <div class="flex justify-between items-center">
+          <div class="text-sm font-black text-slate-800">👕 ${T('比特装扮衣橱','Bit’s Wardrobe')}</div>
+          <button id="unequipBtn" class="text-xs font-bold text-slate-400">${T('卸下全部','Unequip')}</button>
+        </div>
+        <div class="grid grid-cols-2 gap-2.5">
+          ${ACCESSORIES.map(a => {
+            const owned = state.ownedAcc.includes(a.id);
+            const eq = state.headAcc === a.id || state.neckAcc === a.id;
+            return `<button data-acc="${a.id}" class="p-3 rounded-2xl border-2 flex flex-col items-center gap-1.5 ${eq?'border-violet-500 bg-violet-50/50':'border-slate-200 bg-white'}">
+              <span class="text-2xl">${a.icon}</span>
+              <span class="text-xs font-black text-slate-800">${state.lang==='zh'?a.zh:a.en}</span>
+              <span class="px-2.5 py-0.5 rounded-full text-[11px] font-extrabold ${eq?'bg-emerald-100 text-emerald-700':(owned?'bg-blue-100 text-blue-700':'bg-orange-100 text-orange-700')}">${eq?T('已穿戴','Equipped'):(owned?T('穿戴','Equip'):`${a.cost} 🪙`)}</span>
+            </button>`;
+          }).join('')}
+        </div>
+      </div>
+    </div>`;
+  }
+
+  function renderProfileTab() {
+    const totalStars = Object.values(state.levelStars).reduce((a, b) => a + b, 0);
+    const clearedCnt = Object.values(state.levelStars).filter(v => v > 0).length;
+    const badges = [
+      { ic: '▶', zh: 'Hello World', en: 'Hello World', ok: clearedCnt >= 1, col: '#22C55E' },
+      { ic: '🔁', zh: '循环魔法师', en: 'Loop Wizard', ok: gradeMastery(2) >= 100, col: '#FF8A2B' },
+      { ic: '🔀', zh: '逻辑指挥官', en: 'Logic Boss', ok: gradeMastery(3) >= 100, col: '#2589FF' },
+      { ic: '🪄', zh: '函数建筑师', en: 'Func Builder', ok: gradeMastery(4) >= 100, col: '#EC4899' },
+      { ic: '🐍', zh: 'Python极客', en: 'Python Pro', ok: gradeMastery(5) >= 100, col: '#8B5CF6' },
+      { ic: '🧠', zh: 'AI 训练师', en: 'AI Trainer', ok: state.completedAI.length >= 1, col: '#0EA5E9' },
+      { ic: '🐞', zh: '捉虫特工', en: 'Bug Hunter', ok: state.clearedDebug.length >= 3, col: '#EF4444' },
+      { ic: '🎨', zh: '小小创客', en: 'Mini Maker', ok: state.savedProjects.length >= 1, col: '#14B8A6' },
+      { ic: '🔥', zh: '每日算法家', en: 'Daily Coder', ok: state.completedDaily.length >= 1, col: '#F59E0B' },
+    ];
+    return `<div class="flex-1 overflow-y-auto px-4 py-4 space-y-3.5">
+      <div class="bg-white rounded-3xl border border-slate-200 p-4 flex items-center gap-3 shadow-sm">
+        ${renderBotSVG(64, 'happy')}
+        <div>
+          <div class="text-lg font-black text-slate-800">${state.nickname || T('小小编程家','Young Coder')}</div>
+          <div class="text-xs font-bold text-blue-600">${state.lang==='zh'?getGradeObj().zh:getGradeObj().en} · ${state.lang==='zh'?getStage().zh:getStage().en}</div>
+          <div class="text-[11px] font-semibold text-slate-500 mt-0.5">${T(`已运行 ${state.totalRuns} 次 · 累计 ${state.totalBlocks} 积木`,`${state.totalRuns} runs · ${state.totalBlocks} blocks`)}</div>
+        </div>
+      </div>
+
+      <div class="grid grid-cols-3 gap-2">
+        <div class="bg-white rounded-2xl border border-slate-200 p-2.5 text-center"><div class="text-base">⭐</div><div class="text-base font-black">${totalStars}</div><div class="text-[10px] font-bold text-slate-500">${T('总星星','Stars')}</div></div>
+        <div class="bg-white rounded-2xl border border-slate-200 p-2.5 text-center"><div class="text-base">🏁</div><div class="text-base font-black">${clearedCnt}/36</div><div class="text-[10px] font-bold text-slate-500">${T('已通关','Cleared')}</div></div>
+        <div class="bg-white rounded-2xl border border-slate-200 p-2.5 text-center"><div class="text-base">🔥</div><div class="text-base font-black">${state.streak}</div><div class="text-[10px] font-bold text-slate-500">${T('连续打卡','Streak')}</div></div>
+      </div>
+
+      <div class="bg-white rounded-3xl border border-slate-200 p-4 space-y-2.5 shadow-sm">
+        <div class="text-sm font-black text-slate-800">${T('小学 1–6 年级编程能力图谱','Grade 1–6 Mastery')}</div>
+        ${GRADES.map(g => {
+          const p = gradeMastery(g.id);
+          return `<div class="space-y-1">
+            <div class="flex justify-between text-xs font-bold"><span>${g.icon} ${state.lang==='zh'?`${g.zh} · ${g.planetZh}`:`${g.en} · ${g.planetEn}`}</span><span style="color:${g.deep}">${p}%</span></div>
+            <div class="h-2 rounded-full bg-slate-200 overflow-hidden"><div class="h-full rounded-full" style="width:${Math.max(6,p)}%;background:${g.hex}"></div></div>
+          </div>`;
+        }).join('')}
+      </div>
+
+      <div class="bg-white rounded-3xl border border-slate-200 p-4 space-y-2.5 shadow-sm">
+        <div class="flex justify-between text-sm font-black"><span>🏅 ${T('荣誉勋章墙','Badges')}</span><span class="text-amber-500">${badges.filter(b=>b.ok).length}/${badges.length}</span></div>
+        <div class="grid grid-cols-3 gap-2">
+          ${badges.map(b => `<div class="p-2 rounded-xl text-center space-y-1 ${b.ok?'bg-amber-50/70':'bg-slate-50 opacity-55'}">
+            <div style="background:${b.ok?b.col:'#CBD5E1'}" class="w-9 h-9 mx-auto rounded-full flex items-center justify-center text-white text-sm">${b.ic}</div>
+            <div class="text-[10px] font-extrabold text-slate-700 leading-tight">${state.lang==='zh'?b.zh:b.en}</div>
+          </div>`).join('')}
+        </div>
+      </div>
+
+      <div class="bg-white rounded-3xl border border-slate-200 p-4 space-y-3 shadow-sm text-xs font-bold">
+        <div class="flex justify-between items-center">
+          <span>🌐 ${T('界面语言','Language')}</span>
+          <div class="flex gap-1">
+            <button data-setlang="zh" class="px-2.5 py-1 rounded-full ${state.lang==='zh'?'bg-blue-500 text-white':'bg-slate-100 text-slate-600'}">简体中文</button>
+            <button data-setlang="en" class="px-2.5 py-1 rounded-full ${state.lang==='en'?'bg-blue-500 text-white':'bg-slate-100 text-slate-600'}">English</button>
+          </div>
+        </div>
+        <div class="flex justify-between items-center">
+          <span>🔊 ${T('编程音效','Sound Effects')}</span>
+          <button id="toggleSoundBtn" class="px-3 py-1 rounded-full ${state.soundEnabled?'bg-emerald-500 text-white':'bg-slate-200 text-slate-600'}">${state.soundEnabled?T('已开启','ON'):T('已静音','OFF')}</button>
+        </div>
+        <button id="resetProgressBtn" class="text-red-500 font-extrabold pt-1">↺ ${T('重置全部进度','Reset Progress')}</button>
+      </div>
+    </div>`;
+  }
+
+  // =========================================================
+  // 9. CODING SESSION PLAYER (Full Screen inside App Shell)
+  // =========================================================
+  function startCodingSession(level, modeType) {
+    Sound.tap();
+    const grid = parseGrid(level.ascii);
+    activeSession = {
+      modeType, level, grid,
+      main: cloneBlocks(level.starterMain || []),
+      func: cloneBlocks(level.starterFunc || []),
+      tab: 'main', target: { type: 'main' },
+      editorMode: level.grade >= 5 ? 'dual' : 'blocks',
+      codeLang: 'python',
+      fast: false, showHint: false,
+      step: { pos: [1, 1], dir: 1, collected: [], toggled: [], gatesOpen: false, trail: ['1,1'], activeBlockId: null, event: 'start', msgZh: level.objZh, msgEn: level.objEn },
+      trace: null, stepIdx: 0, running: false, timer: null, reward: null,
+    };
+    render();
+  }
+
+  function resetSessionBoard() {
+    if (!activeSession) return;
+    if (activeSession.timer) { clearTimeout(activeSession.timer); activeSession.timer = null; }
+    activeSession.running = false; activeSession.trace = null; activeSession.stepIdx = 0; activeSession.reward = null;
+    activeSession.step = { pos: [1, 1], dir: 1, collected: [], toggled: [], gatesOpen: false, trail: ['1,1'], activeBlockId: null, event: 'start', msgZh: activeSession.level.objZh, msgEn: activeSession.level.objEn };
+  }
+
+  function playSessionTrace(stepOnly = false) {
+    const s = activeSession;
+    if (!s.main.length) { Sound.err(); showToast(T('主程序还是空的，先点下方积木吧！','Add blocks to Main first!')); return; }
+    if (!stepOnly) {
+      resetSessionBoard();
+      s.trace = runInterpreter(s.grid, [1, 1], 1, s.main, s.func);
+      state.totalRuns++; state.totalBlocks += countBlocks(s.main) + countBlocks(s.func); saveState();
+      s.running = true;
+      const tick = () => {
+        if (!activeSession || !activeSession.running) return;
+        s.stepIdx++;
+        if (s.stepIdx < s.trace.steps.length) {
+          applySessionStep(s.trace.steps[s.stepIdx]);
+          render();
+          if (s.stepIdx < s.trace.steps.length - 1) {
+            s.timer = setTimeout(tick, s.fast ? 170 : 360);
+          } else {
+            finalizeSessionRun();
+          }
+        }
+      };
+      render();
+      s.timer = setTimeout(tick, 180);
+    } else {
+      if (s.running) { clearTimeout(s.timer); s.running = false; }
+      if (!s.trace || s.stepIdx >= s.trace.steps.length - 1) {
+        resetSessionBoard();
+        s.trace = runInterpreter(s.grid, [1, 1], 1, s.main, s.func);
+      }
+      s.stepIdx++;
+      if (s.stepIdx < s.trace.steps.length) {
+        applySessionStep(s.trace.steps[s.stepIdx]);
+        if (s.stepIdx === s.trace.steps.length - 1) finalizeSessionRun();
+        render();
+      }
+    }
+  }
+
+  function applySessionStep(st) {
+    activeSession.step = st;
+    if (st.event === 'step') Sound.step();
+    else if (st.event === 'jump') Sound.jump();
+    else if (st.event === 'gem') Sound.gem();
+    else if (st.event === 'sw') Sound.sw();
+    else if (st.event === 'portal') Sound.portal();
+    else if (st.event === 'err') Sound.err();
+    else if (st.event === 'victory') Sound.victory();
+  }
+
+  function finalizeSessionRun() {
+    const s = activeSession;
+    s.running = false;
+    if (s.trace.outcome === 'victory') {
+      const used = countBlocks(s.main) + countBlocks(s.func);
+      const stars = used <= s.level.par ? 3 : (used <= s.level.par + 3 ? 2 : 1);
+      let xp = 25 + stars * 10, coins = 12 + stars * 8, bat = false;
+      if (s.modeType === 'level') {
+        const prev = state.levelStars[s.level.id] || 0;
+        if (stars > prev) state.levelStars[s.level.id] = stars;
+        if (prev === 0) { xp += 20; coins += 15; bat = true; }
+      } else if (s.modeType === 'daily') {
+        const dk = todayKey();
+        if (!state.completedDaily.includes(dk)) { state.completedDaily.push(dk); xp += 45; coins += 35; bat = true; }
+      } else if (s.modeType === 'debug') {
+        if (!state.clearedDebug.includes(s.level.id)) { state.clearedDebug.push(s.level.id); xp += 30; coins += 20; bat = true; }
+        state.hearts = Math.min(5, state.hearts + 1);
+      }
+      state.xp += xp; state.coins += coins; if (bat) state.batteries++;
+      state.dailyCleared++;
+      saveState();
+      s.reward = { stars, used, par: s.level.par, xp, coins, bat };
+    } else if (s.modeType === 'level' && state.hearts > 0) {
+      state.hearts--; saveState();
+    }
+    render();
+  }
+
+  function renderCodingSession() {
+    const s = activeSession, lvl = s.level, g = getGradeObj(lvl.grade);
+    const totalGems = s.grid.flat().filter(x => x === 'gem').length;
+    const isErr = s.step.event === 'err';
+    document.getElementById('tabBar').classList.add('hidden');
+    document.getElementById('screenRoot').innerHTML = `
+      <div class="bg-white border-b border-slate-200 px-3 py-2 flex items-center gap-2 shrink-0">
+        <button id="closeSessionBtn" class="w-8 h-8 rounded-full bg-slate-100 text-slate-600 font-black text-sm">✕</button>
+        <div class="flex-1 min-w-0">
+          <div class="flex items-center gap-1.5">
+            <span class="text-sm font-black text-slate-800 truncate">${state.lang==='zh'?lvl.titleZh:lvl.titleEn}</span>
+            <span style="background:${g.soft};color:${g.deep}" class="px-2 py-0.5 rounded-full text-[10px] font-black shrink-0">${state.lang==='zh'?lvl.tagZh:lvl.tagEn}</span>
+          </div>
+          ${lvl.isDebug?`<div class="text-[10px] font-bold text-red-500">🐞 ${T('捉虫模式：找出程序里的 Bug 并修复！','Debug Mode: Fix the bug!')}</div>`:''}
+        </div>
+        <button id="toggleHintBtn" class="px-2.5 py-1 rounded-full bg-amber-100 text-amber-700 text-xs font-extrabold">💡 ${T('提示','Hint')}</button>
+      </div>
+      <div class="flex-1 overflow-y-auto px-3 py-2 space-y-2" style="background:linear-gradient(180deg, ${g.soft} 0%, #F4F7FC 45%)">
+        <div class="relative">
+          ${renderGridHTML(s.grid, s.step, false)}
+          ${totalGems>0?`<span class="absolute top-1.5 right-2 bg-white/95 px-2.5 py-0.5 rounded-full text-[11px] font-black shadow border border-slate-200">💎 ${(s.step.collected||[]).length}/${totalGems}</span>`:''}
+        </div>
+
+        <div class="rounded-2xl border px-3 py-2 space-y-1.5 ${isErr?'bg-red-50 border-red-300':'bg-white border-slate-200'}">
+          <div class="flex items-center gap-2">
+            ${renderBotSVG(36, isErr?'shocked':(s.step.event==='victory'?'cheering':'happy'))}
+            <div class="text-xs font-extrabold ${isErr?'text-red-700':'text-slate-700'}">${state.lang==='zh'?s.step.msgZh:s.step.msgEn}</div>
+          </div>
+          ${s.showHint?`<div class="bg-amber-50 border border-amber-200 rounded-xl px-2.5 py-1.5 text-[11px] font-bold text-amber-900">💡 ${state.lang==='zh'?lvl.hintZh:lvl.hintEn}</div>`:''}
+        </div>
+
+        <div class="flex gap-1.5">
+          <button id="runProgBtn" style="background:#22C55E;box-shadow:0 3px 0 #159A45" class="chunky flex-1 py-2 rounded-xl text-white text-xs font-black">${s.running?T('运行中...','Running...'):'▶ ' + T('运行程序','Run Code')}</button>
+          <button id="stepProgBtn" style="background:#2589FF;box-shadow:0 3px 0 #1562C2" class="chunky px-3 py-2 rounded-xl text-white text-xs font-black">⏭ ${T('单步','Step')}</button>
+          <button id="speedBtn" class="px-2.5 py-2 rounded-xl text-xs font-black border ${s.fast?'bg-violet-500 text-white border-violet-700':'bg-white text-slate-700 border-slate-200'}">${s.fast?'2×':'1×'}</button>
+          <button id="resetBoardBtn" class="px-3 py-2 rounded-xl bg-white border border-slate-200 text-xs font-black">↺</button>
+        </div>
+
+        ${renderEditorSuite({ main: s.main, func: s.func, tab: s.tab, target: s.target, allowFunc: !!lvl.allowFunc, editorMode: s.editorMode, codeLang: s.codeLang, activeBlockId: s.step.activeBlockId, allowed: lvl.allowed, par: lvl.par, prefix: 'cs' })}
+      </div>
+      ${s.reward ? `<div class="absolute inset-0 bg-slate-900/50 flex items-center justify-center p-5 z-20">
+        <div class="bg-white rounded-3xl p-5 w-full max-w-[340px] text-center space-y-3 shadow-2xl">
+          <div class="flex justify-center">${renderBotSVG(92, 'cheering')}</div>
+          <div class="text-xl font-black text-slate-800">${T('太棒了！运行成功！','Awesome! Cleared!')}</div>
+          <div class="text-3xl tracking-widest">${[1,2,3].map(n => `<span class="${n<=s.reward.stars?'text-amber-400':'text-slate-200'}">★</span>`).join('')}</div>
+          <div class="flex justify-center gap-2 text-xs font-black">
+            <span class="px-2.5 py-1 rounded-full bg-slate-100">🧩 ${s.reward.used}/${s.reward.par}</span>
+            <span class="px-2.5 py-1 rounded-full bg-violet-100 text-violet-700">+${s.reward.xp} XP</span>
+            <span class="px-2.5 py-1 rounded-full bg-amber-100 text-amber-700">+${s.reward.coins} 🪙</span>
+          </div>
+          ${s.reward.bat?`<div class="text-xs font-extrabold text-emerald-700 bg-emerald-50 py-1 rounded-full">🔋 ${T('首通奖励：+1 能量电池！','First Clear: +1 Battery!')}</div>`:''}
+          ${lvl.opensAILab?`<button id="winOpenAILab" style="background:#8B5CF6;box-shadow:0 3px 0 #6736C9" class="chunky w-full py-2.5 rounded-xl text-white text-xs font-black">🧠 ${T('进入 AI 训练实验室','Open AI Classifier Lab')}</button>`:''}
+          <button id="winNextBtn" style="background:#22C55E;box-shadow:0 3px 0 #159A45" class="chunky w-full py-2.5 rounded-xl text-white text-sm font-black">${T('继续冒险 →','Continue →')}</button>
+        </div>
+      </div>` : ''}`;
+  }
+
+  // =========================================================
+  // 10. AI CLASSIFIER MINI-LAB MODAL
+  // =========================================================
+  function openAILab(idx = 0) {
+    aiModal = { idx, labels: {}, tested: false, preds: {}, acc: 0 };
+    renderModal();
+  }
+  function renderAILabModal() {
+    const sc = AI_SCENARIOS[aiModal.idx];
+    const c0Items = sc.train.filter(x => aiModal.labels[x.id] === 0);
+    const c1Items = sc.train.filter(x => aiModal.labels[x.id] === 1);
+    const canTest = c0Items.length > 0 && c1Items.length > 0;
+    const avg = (arr) => ({ x: arr.reduce((a, b) => a + b.x, 0) / arr.length, y: arr.reduce((a, b) => a + b.y, 0) / arr.length });
+    const c0 = c0Items.length ? avg(c0Items) : null;
+    const c1 = c1Items.length ? avg(c1Items) : null;
+
+    const el = document.getElementById('modalLayer');
+    el.className = 'fixed inset-0 z-50 flex items-center justify-center bg-slate-900/55 backdrop-blur-[2px] p-3';
+    el.innerHTML = `<div class="bg-[#F4F7FC] w-full max-w-[420px] max-h-[88vh] rounded-3xl overflow-hidden flex flex-col shadow-2xl border border-slate-200">
+      <div class="bg-white px-4 py-3 border-b border-slate-200 flex justify-between items-center">
+        <div class="text-sm font-black">🧠 ${T('AI 分类训练实验室','AI Classifier Lab')}</div>
+        <div class="flex gap-2">
+          <button id="aiResetBtn" class="text-xs font-bold text-slate-500">${T('清空','Reset')}</button>
+          <button id="closeModalBtn" class="w-7 h-7 rounded-full bg-slate-100 text-xs font-black">✕</button>
+        </div>
+      </div>
+      <div class="flex-1 overflow-y-auto p-3.5 space-y-3">
+        <div class="flex gap-1.5 overflow-x-auto no-scrollbar">
+          ${AI_SCENARIOS.map((s, i) => `<button data-aisc="${i}" class="shrink-0 px-3 py-1.5 rounded-full text-xs font-extrabold border ${i===aiModal.idx?'bg-violet-600 text-white border-violet-700':'bg-white text-slate-700 border-slate-200'}">${state.completedAI.includes(s.id)?'✅ ':''}${state.lang==='zh'?s.titleZh:s.titleEn}</button>`).join('')}
+        </div>
+
+        <div class="bg-white rounded-2xl border border-slate-200 p-3 space-y-1.5">
+          <div class="flex justify-between text-xs font-extrabold"><span>${T('比特的 AI 脑图（决策分界线）','Bit’s AI Feature Map')}</span><span class="text-violet-600">${Object.keys(aiModal.labels).length}/${sc.train.length}</span></div>
+          <canvas id="aiCanvas" width="350" height="150" class="w-full rounded-xl border border-slate-200 bg-slate-50"></canvas>
+          <div class="flex justify-between text-[10px] font-bold text-slate-500"><span>↑ ${state.lang==='zh'?sc.axY.zh:sc.axY.en}</span><span>→ ${state.lang==='zh'?sc.axX.zh:sc.axX.en}</span></div>
+        </div>
+
+        <div class="bg-white rounded-2xl border border-slate-200 p-3 space-y-2">
+          <div class="text-xs font-black text-slate-800">${T('步骤 1：给训练样本贴标签','Step 1: Label Training Data')}</div>
+          <div class="grid grid-cols-2 gap-2">
+            ${sc.train.map(it => {
+              const p = aiModal.labels[it.id];
+              return `<div class="p-2 rounded-xl bg-slate-50 border border-slate-200 space-y-1.5">
+                <div class="text-xs font-extrabold">${it.emoji} ${state.lang==='zh'?it.zh:it.en}</div>
+                <div class="grid grid-cols-2 gap-1">
+                  <button data-ailbl="${it.id},0" style="${p===0?`background:${sc.c0Hex};color:#fff`:`color:${sc.c0Hex};border-color:${sc.c0Hex}`}" class="py-1 rounded-lg border text-[10px] font-black">${state.lang==='zh'?sc.c0Zh:sc.c0En}</button>
+                  <button data-ailbl="${it.id},1" style="${p===1?`background:${sc.c1Hex};color:#fff`:`color:${sc.c1Hex};border-color:${sc.c1Hex}`}" class="py-1 rounded-lg border text-[10px] font-black">${state.lang==='zh'?sc.c1Zh:sc.c1En}</button>
+                </div>
+              </div>`;
+            }).join('')}
+          </div>
+        </div>
+
+        <div class="bg-white rounded-2xl border border-slate-200 p-3 space-y-2">
+          <div class="text-xs font-black text-slate-800">${T('步骤 2：用 4 个全新物品考考比特！','Step 2: Test on 4 Unseen Items!')}</div>
+          <button id="aiRunTestBtn" ${canTest?'':'disabled'} style="background:${canTest?'#8B5CF6':'#CBD5E1'};box-shadow:0 3px 0 ${canTest?'#6736C9':'#94A3B8'}" class="chunky w-full py-2.5 rounded-xl text-white text-xs font-black">🧠 ${canTest?T('运行 AI 预测测试','Run AI Prediction Test'):T('请给两类各贴至少 1 个标签','Label at least 1 of each class')}</button>
+          ${aiModal.tested ? `<div class="space-y-2 pt-1">
+            <div class="text-base font-black ${aiModal.acc>=75?'text-emerald-600':'text-orange-600'}">${T(`AI 预测准确率：${aiModal.acc}%`,`AI Accuracy: ${aiModal.acc}%`)}</div>
+            <div class="grid grid-cols-2 gap-1.5">
+              ${sc.test.map(it => {
+                const pr = aiModal.preds[it.id], ok = pr === it.cls;
+                return `<div class="p-2 rounded-xl text-xs font-bold ${ok?'bg-emerald-50 text-emerald-800':'bg-red-50 text-red-800'}">
+                  <div>${it.emoji} ${state.lang==='zh'?it.zh:it.en} ${ok?'✅':'❌'}</div>
+                  <div class="text-[10px] opacity-80">${T('预测：','Pred: ')}${pr===0?(state.lang==='zh'?sc.c0Zh:sc.c0En):(state.lang==='zh'?sc.c1Zh:sc.c1En)}</div>
+                </div>`;
+              }).join('')}
+            </div>
+            <div class="bg-amber-50 border border-amber-200 rounded-xl p-2 text-[11px] font-semibold text-amber-900">
+              💡 ${aiModal.acc>=75 ? T('AI 根据你的训练样本算出两类中心点并画出决策分界线，从而认出了全新物品！','Bit learned class centroids and drew a decision boundary to classify brand-new items!') : T('如果训练标签贴错了，AI 分界线会偏掉（垃圾进、垃圾出）！检查一下标签再测吧！','Mislabeled data shifts the boundary (garbage in, garbage out)! Fix labels and retry!')}
+            </div>
+          </div>` : ''}
+        </div>
+      </div>
+    </div>`;
+
+    // Paint live 2D decision boundary canvas
+    const cv = document.getElementById('aiCanvas');
+    if (cv) {
+      const ctx = cv.getContext('2d'), w = cv.width, h = cv.height;
+      ctx.clearRect(0, 0, w, h);
+      if (c0 && c1) {
+        const cols = 24, rows = 12, cw = w / cols, ch = h / rows;
+        for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) {
+          const fx = (c + 0.5) / cols, fy = 1 - (r + 0.5) / rows;
+          const d0 = (fx - c0.x) ** 2 + (fy - c0.y) ** 2;
+          const d1 = (fx - c1.x) ** 2 + (fy - c1.y) ** 2;
+          ctx.fillStyle = (d0 <= d1 ? sc.c0Hex : sc.c1Hex) + '2A';
+          ctx.fillRect(c * cw, r * ch, cw + 0.5, ch + 0.5);
+        }
+      }
+      ctx.strokeStyle = '#CBD5E1'; ctx.setLineDash([4, 4]);
+      ctx.beginPath(); ctx.moveTo(w/2, 0); ctx.lineTo(w/2, h); ctx.moveTo(0, h/2); ctx.lineTo(w, h/2); ctx.stroke(); ctx.setLineDash([]);
+      ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.font = '15px sans-serif';
+      sc.train.forEach(it => {
+        const lbl = aiModal.labels[it.id];
+        if (lbl === undefined) return;
+        const px = it.x * w, py = (1 - it.y) * h;
+        ctx.fillStyle = lbl === 0 ? sc.c0Hex : sc.c1Hex;
+        ctx.beginPath(); ctx.arc(px, py, 13, 0, Math.PI * 2); ctx.fill();
+        ctx.strokeStyle = '#fff'; ctx.lineWidth = 2; ctx.stroke();
+        ctx.fillText(it.emoji, px, py + 1);
+      });
+      if (aiModal.tested) {
+        sc.test.forEach(it => {
+          const ok = aiModal.preds[it.id] === it.cls;
+          const px = it.x * w, py = (1 - it.y) * h;
+          ctx.fillStyle = '#fff'; ctx.fillRect(px - 13, py - 13, 26, 26);
+          ctx.strokeStyle = ok ? '#22C55E' : '#EF4444'; ctx.lineWidth = 2.5; ctx.strokeRect(px - 13, py - 13, 26, 26);
+          ctx.fillText(it.emoji, px, py + 1);
+        });
+      }
+    }
+  }
+
+  // =========================================================
+  // 11. 60-SECOND CS SPRINT MODAL
+  // =========================================================
+  function openSprint() {
+    sprintModal = { qs: [...SPRINT_QS].sort(() => Math.random() - 0.5), idx: 0, time: 60, score: 0, picked: null, done: false, timer: null };
+    sprintModal.timer = setInterval(() => {
+      if (!sprintModal || sprintModal.done) return;
+      sprintModal.time--;
+      if (sprintModal.time <= 0) {
+        sprintModal.done = true;
+        clearInterval(sprintModal.timer);
+        if (sprintModal.score > state.bestSprint) state.bestSprint = sprintModal.score;
+        state.xp += Math.max(10, sprintModal.score * 4);
+        state.coins += Math.max(8, sprintModal.score * 3);
+        saveState(); Sound.victory();
+      }
+      renderModal();
+    }, 1000);
+    renderModal();
+  }
+
+  function renderSprintModal() {
+    const sp = sprintModal, q = sp.qs[sp.idx % sp.qs.length];
+    const el = document.getElementById('modalLayer');
+    el.className = 'fixed inset-0 z-50 flex items-center justify-center bg-slate-900/55 backdrop-blur-[2px] p-3';
+    el.innerHTML = `<div class="bg-[#F4F7FC] w-full max-w-[400px] rounded-3xl overflow-hidden shadow-2xl border border-slate-200 p-4 space-y-3">
+      <div class="flex justify-between items-center">
+        <button id="closeModalBtn" class="w-8 h-8 rounded-full bg-white border border-slate-200 text-xs font-black">✕</button>
+        <span class="px-3 py-1 rounded-full bg-white text-sm font-black ${sp.time<=10?'text-red-500':'text-blue-600'}">⏱ ${sp.time}s</span>
+        <span class="px-3 py-1 rounded-full bg-white text-sm font-black text-orange-500">🔥 ${sp.score}</span>
+      </div>
+      ${sp.done ? `<div class="text-center py-4 space-y-3">
+        <div class="flex justify-center">${renderBotSVG(96,'cheering')}</div>
+        <div class="text-xl font-black">${T('闪电赛结束！','Sprint Complete!')}</div>
+        <div class="text-sm font-bold text-slate-600">${T(`答对 ${sp.score} 题（最高 ${state.bestSprint}）`,`Scored ${sp.score} (Best ${state.bestSprint})`)}</div>
+        <button id="closeModalBtn2" style="background:#22C55E;box-shadow:0 3px 0 #159A45" class="chunky w-full py-2.5 rounded-xl text-white font-black">${T('返回挑战营','Back to Arena')}</button>
+      </div>` : `<div class="space-y-2.5">
+        <span class="inline-block px-2.5 py-0.5 rounded-full bg-violet-600 text-white text-[11px] font-black">${state.lang==='zh'?q.tagZh:q.tagEn}</span>
+        <div class="text-base font-black text-slate-800 leading-snug">${state.lang==='zh'?q.qZh:q.qEn}</div>
+        <div class="space-y-2">
+          ${q.opts.map((o, i) => {
+            let cls = 'bg-white border-slate-200';
+            if (sp.picked !== null) {
+              if (i === q.ans) cls = 'bg-emerald-100 border-emerald-500';
+              else if (i === sp.picked) cls = 'bg-red-100 border-red-500';
+            }
+            return `<button data-spopt="${i}" ${sp.picked!==null?'disabled':''} class="w-full text-left px-3.5 py-2.5 rounded-2xl border-2 text-xs font-extrabold ${cls}">${state.lang==='zh'?o[0]:o[1]}</button>`;
+          }).join('')}
+        </div>
+        ${sp.picked !== null ? `<div class="bg-blue-50 border border-blue-200 rounded-xl p-2.5 text-xs font-bold text-blue-900">✨ ${state.lang==='zh'?q.expZh:q.expEn}</div>
+        <button id="spNextBtn" style="background:#2589FF;box-shadow:0 3px 0 #1562C2" class="chunky w-full py-2.5 rounded-xl text-white text-xs font-black">${T('下一题 →','Next →')}</button>` : ''}
+      </div>`}
+    </div>`;
+  }
+
+  function openGradePickerModal() {
+    const el = document.getElementById('modalLayer');
+    el.className = 'fixed inset-0 z-50 flex items-center justify-center bg-slate-900/55 backdrop-blur-[2px] p-3';
+    el.innerHTML = `<div class="bg-[#F4F7FC] w-full max-w-[400px] max-h-[84vh] rounded-3xl overflow-hidden flex flex-col shadow-2xl">
+      <div class="bg-white px-4 py-3 border-b border-slate-200 flex justify-between items-center">
+        <span class="text-sm font-black">${T('切换小学年级星球','Switch Planet Grade')}</span>
+        <button id="closeModalBtn" class="w-7 h-7 rounded-full bg-slate-100 text-xs font-black">✕</button>
+      </div>
+      <div class="p-3 overflow-y-auto space-y-2">
+        ${GRADES.map(g => `<button data-switchgrade="${g.id}" style="background:${state.grade===g.id?g.soft:'#fff'};border-color:${state.grade===g.id?g.hex:'#E2EAF2'}" class="w-full p-3 rounded-2xl border-2 flex items-center gap-3 text-left">
+          <span style="background:${g.hex}" class="w-10 h-10 rounded-xl flex items-center justify-center text-lg text-white">${g.icon}</span>
+          <div class="flex-1"><div class="text-sm font-black">${state.lang==='zh'?`${g.zh} · ${g.planetZh}`:`${g.en} · ${g.planetEn}`}</div><div class="text-[11px] font-semibold text-slate-500">${state.lang==='zh'?g.sumZh:g.sumEn}</div></div>
+          <span class="text-xs font-black" style="color:${g.deep}">${gradeMastery(g.id)}%</span>
+        </button>`).join('')}
+      </div>
+    </div>`;
+  }
+
+  function closeModal() {
+    if (sprintModal && sprintModal.timer) clearInterval(sprintModal.timer);
+    aiModal = null; sprintModal = null;
+    const el = document.getElementById('modalLayer');
+    el.className = 'fixed inset-0 z-50 hidden items-center justify-center bg-slate-900/55 p-3';
+    el.innerHTML = '';
+  }
+
+  function renderModal() {
+    if (aiModal) renderAILabModal();
+    else if (sprintModal) renderSprintModal();
+  }
+
+  // =========================================================
+  // 12. MASTER RENDER & EVENT DELEGATION
+  // =========================================================
+  function renderTabBar() {
+    const tb = document.getElementById('tabBar');
+    tb.classList.remove('hidden');
+    const tabs = [
+      ['map', '🗺️', '闯关', 'Learn'],
+      ['sandbox', '🎨', '工坊', 'Studio'],
+      ['challenge', '⚡', '挑战', 'Arena'],
+      ['buddy', '🤖', '比特', 'Bit'],
+      ['profile', '📊', '成长', 'Profile'],
+    ];
+    const g = getGradeObj();
+    tb.innerHTML = tabs.map(([id, ic, zh, en]) => {
+      const act = currentTab === id;
+      return `<button data-tab="${id}" class="flex flex-col items-center py-0.5 rounded-xl ${act?'font-black':'text-slate-400 font-bold'}" style="${act?`color:${g.hex}`:''}">
+        <span class="text-lg leading-none">${ic}</span>
+        <span class="text-[10px] mt-1">${T(zh, en)}</span>
+      </button>`;
+    }).join('');
+  }
+
+  function render() {
+    if (!state.onboarded) { renderOnboarding(); return; }
+    if (activeSession) { renderCodingSession(); return; }
+    renderTabBar();
+    const root = document.getElementById('screenRoot');
+    if (currentTab === 'map') root.innerHTML = renderMapTab();
+    else if (currentTab === 'sandbox') root.innerHTML = renderSandboxTab();
+    else if (currentTab === 'challenge') root.innerHTML = renderChallengeTab();
+    else if (currentTab === 'buddy') root.innerHTML = renderBuddyTab();
+    else if (currentTab === 'profile') root.innerHTML = renderProfileTab();
+  }
+
+  // Unified Click Handler
+  document.addEventListener('click', (e) => {
+    const btn = e.target.closest('button, [data-paint]');
+    if (!btn) return;
+
+    // Language & Onboarding
+    if (btn.dataset.setlang) { Sound.tap(); state.lang = btn.dataset.setlang; saveState(); render(); return; }
+    if (btn.dataset.togglelang) { Sound.tap(); state.lang = state.lang === 'zh' ? 'en' : 'zh'; saveState(); render(); return; }
+    if (btn.dataset.pickgrade) { Sound.tap(); state.grade = Number(btn.dataset.pickgrade); render(); return; }
+    if (btn.id === 'startAppBtn') {
+      const inp = document.getElementById('nickInput');
+      if (inp) state.nickname = inp.value.trim();
+      state.onboarded = true; saveState(); Sound.victory(); render(); return;
+    }
+
+    // Tabs
+    if (btn.dataset.tab) { Sound.tap(); currentTab = btn.dataset.tab; render(); return; }
+
+    // Map & Grade Switcher
+    if (btn.id === 'openGradeBtn') { Sound.tap(); openGradePickerModal(); return; }
+    if (btn.dataset.switchgrade) { Sound.tap(); state.grade = Number(btn.dataset.switchgrade); saveState(); closeModal(); render(); return; }
+    if (btn.dataset.openlvl) {
+      const lvl = ALL_LEVELS.find(x => x.id === btn.dataset.openlvl);
+      if (lvl && isLevelUnlocked(lvl)) startCodingSession(lvl, 'level');
+      else { Sound.err(); showToast(T('请先通关上一关解锁！','Clear the previous level first!')); }
+      return;
+    }
+
+    // Challenge Hub
+    if (btn.id === 'playDailyBtn') { startCodingSession(getDailyLevel(), 'daily'); return; }
+    if (btn.dataset.opendbg) {
+      const d = DEBUG_LEVELS.find(x => x.id === btn.dataset.opendbg);
+      if (d) startCodingSession(d, 'debug');
+      return;
+    }
+    if (btn.id === 'openAILabBtn') { Sound.tap(); openAILab(0); return; }
+    if (btn.id === 'openSprintBtn') { Sound.tap(); openSprint(); return; }
+
+    // Modal controls
+    if (btn.id === 'closeModalBtn' || btn.id === 'closeModalBtn2') { Sound.tap(); closeModal(); render(); return; }
+    if (btn.dataset.aisc !== undefined) { Sound.tap(); openAILab(Number(btn.dataset.aisc)); return; }
+    if (btn.id === 'aiResetBtn') { Sound.tap(); openAILab(aiModal.idx); return; }
+    if (btn.dataset.ailbl) {
+      const [id, cls] = btn.dataset.ailbl.split(',');
+      Sound.snap(); aiModal.labels[id] = Number(cls); aiModal.tested = false; renderModal(); return;
+    }
+    if (btn.id === 'aiRunTestBtn') {
+      const sc = AI_SCENARIOS[aiModal.idx];
+      const c0 = sc.train.filter(x => aiModal.labels[x.id] === 0);
+      const c1 = sc.train.filter(x => aiModal.labels[x.id] === 1);
+      const avg = (a) => ({ x: a.reduce((s,v)=>s+v.x,0)/a.length, y: a.reduce((s,v)=>s+v.y,0)/a.length });
+      const m0 = avg(c0), m1 = avg(c1);
+      let hits = 0; aiModal.preds = {};
+      sc.test.forEach(it => {
+        const d0 = (it.x - m0.x)**2 + (it.y - m0.y)**2, d1 = (it.x - m1.x)**2 + (it.y - m1.y)**2;
+        const p = d0 <= d1 ? 0 : 1; aiModal.preds[it.id] = p; if (p === it.cls) hits++;
+      });
+      aiModal.acc = Math.round((hits / sc.test.length) * 100);
+      aiModal.tested = true;
+      if (aiModal.acc >= 75) {
+        if (!state.completedAI.includes(sc.id)) { state.completedAI.push(sc.id); state.xp += 45; state.coins += 30; state.batteries++; }
+        saveState(); Sound.victory();
+      } else Sound.err();
+      renderModal(); return;
+    }
+    if (btn.dataset.spopt !== undefined && sprintModal) {
+      const i = Number(btn.dataset.spopt), q = sprintModal.qs[sprintModal.idx % sprintModal.qs.length];
+      sprintModal.picked = i;
+      if (i === q.ans) { sprintModal.score++; Sound.gem(); } else Sound.err();
+      renderModal(); return;
+    }
+    if (btn.id === 'spNextBtn' && sprintModal) { Sound.tap(); sprintModal.picked = null; sprintModal.idx++; renderModal(); return; }
+
+    // Coding Session Controls
+    if (activeSession) {
+      const s = activeSession;
+      if (btn.id === 'closeSessionBtn') { resetSessionBoard(); activeSession = null; Sound.tap(); render(); return; }
+      if (btn.id === 'toggleHintBtn') { Sound.tap(); s.showHint = !s.showHint; render(); return; }
+      if (btn.id === 'runProgBtn') { playSessionTrace(false); return; }
+      if (btn.id === 'stepProgBtn') { playSessionTrace(true); return; }
+      if (btn.id === 'speedBtn') { Sound.tap(); s.fast = !s.fast; render(); return; }
+      if (btn.id === 'resetBoardBtn') { Sound.tap(); resetSessionBoard(); render(); return; }
+      if (btn.id === 'winOpenAILab') { resetSessionBoard(); activeSession = null; render(); openAILab(0); return; }
+      if (btn.id === 'winNextBtn') {
+        const cur = s.level; const mode = s.modeType;
+        resetSessionBoard(); activeSession = null;
+        if (mode === 'level') {
+          const list = ALL_LEVELS.filter(l => l.grade === cur.grade);
+          const idx = list.findIndex(x => x.id === cur.id);
+          if (idx >= 0 && idx + 1 < list.length) { startCodingSession(list[idx + 1], 'level'); return; }
+        }
+        render(); return;
+      }
+      if (handleEditorAction(btn, 'cs', s, resetSessionBoard)) { render(); return; }
+    }
+
+    // Sandbox Controls
+    if (btn.dataset.sbmode) { Sound.tap(); resetSbStep(); sb.mode = btn.dataset.sbmode; render(); return; }
+    if (btn.dataset.sbbrush) {
+      Sound.tap();
+      if (btn.dataset.sbbrush === 'start') sb.placingStart = true;
+      else { sb.placingStart = false; sb.brush = btn.dataset.sbbrush; }
+      render(); return;
+    }
+    if (btn.dataset.paint && sb.mode === 'build') {
+      const [r, c] = btn.dataset.paint.split(',').map(Number);
+      Sound.tap();
+      if (sb.placingStart) {
+        if (sb.start[0] === r && sb.start[1] === c) sb.dir = (sb.dir + 1) % 4;
+        else { sb.start = [r, c]; sb.grid[r][c] = 'empty'; }
+      } else {
+        if (sb.brush === 'goal') sb.grid.forEach((row, ri) => row.forEach((v, ci) => { if (v === 'goal') sb.grid[ri][ci] = 'empty'; }));
+        sb.grid[r][c] = sb.brush;
+      }
+      resetSbStep(); render(); return;
+    }
+    if (btn.dataset.sbtpl !== undefined) {
+      const tpl = SANDBOX_TEMPLATES[Number(btn.dataset.sbtpl)];
+      Sound.snap(); sb.name = state.lang === 'zh' ? tpl.nameZh : tpl.nameEn;
+      sb.grid = parseGrid(tpl.ascii); sb.start = [...tpl.start]; sb.dir = tpl.dir;
+      sb.main = cloneBlocks(tpl.main); sb.func = []; resetSbStep(); render();
+      showToast(T(`已加载模板：${tpl.nameZh}`,`Loaded: ${tpl.nameEn}`)); return;
+    }
+    if (btn.id === 'sbSaveBtn') {
+      const name = (sb.name || '').trim() || T(`我的星球 #${state.savedProjects.length + 1}`, `My Planet #${state.savedProjects.length + 1}`);
+      state.savedProjects.unshift({ id: Date.now(), name, grid: JSON.parse(JSON.stringify(sb.grid)), start: [...sb.start], dir: sb.dir, main: cloneBlocks(sb.main), func: cloneBlocks(sb.func) });
+      state.savedProjects = state.savedProjects.slice(0, 12);
+      sb.name = name; saveState(); Sound.victory(); showToast(T(`已保存「${name}」！`,`Saved '${name}'!`)); render(); return;
+    }
+    if (btn.id === 'sbOpenSaved') {
+      Sound.tap();
+      const el = document.getElementById('modalLayer');
+      el.className = 'fixed inset-0 z-50 flex items-center justify-center bg-slate-900/55 p-3';
+      el.innerHTML = `<div class="bg-white w-full max-w-[360px] rounded-3xl p-4 space-y-3 shadow-2xl">
+        <div class="flex justify-between items-center"><span class="text-sm font-black">📁 ${T('我的创客作品库','My Creations')}</span><button id="closeModalBtn" class="w-7 h-7 rounded-full bg-slate-100 text-xs font-black">✕</button></div>
+        ${!state.savedProjects.length ? `<div class="text-center py-6 text-xs font-bold text-slate-400">${T('还没有保存的作品，快去画地图并点击右上角「保存」！','No saved worlds yet!')}</div>`
+          : `<div class="space-y-2 max-h-64 overflow-y-auto">${state.savedProjects.map((p, i) => `<div class="p-2.5 rounded-xl bg-slate-50 border border-slate-200 flex items-center justify-between">
+            <div><div class="text-xs font-black">${p.name}</div><div class="text-[10px] text-slate-500">${countBlocks(p.main)} ${T('块积木','blocks')}</div></div>
+            <button data-sbload="${i}" class="px-3 py-1 rounded-lg bg-blue-500 text-white text-xs font-bold">${T('打开','Load')}</button>
+          </div>`).join('')}</div>`}
+      </div>`;
+      return;
+    }
+    if (btn.dataset.sbload !== undefined) {
+      const p = state.savedProjects[Number(btn.dataset.sbload)];
+      if (p) { sb.name = p.name; sb.grid = JSON.parse(JSON.stringify(p.grid)); sb.start = [...p.start]; sb.dir = p.dir; sb.main = cloneBlocks(p.main); sb.func = cloneBlocks(p.func); resetSbStep(); }
+      closeModal(); Sound.tap(); render(); return;
+    }
+    if (btn.id === 'sbRunBtn') {
+      if (!sb.main.length) { Sound.err(); showToast(T('先放几块积木再运行！','Add blocks first!')); return; }
+      resetSbStep();
+      const tr = runInterpreter(sb.grid, sb.start, sb.dir, sb.main, sb.func);
+      state.totalRuns++; state.totalBlocks += countBlocks(sb.main) + countBlocks(sb.func); saveState();
+      sb.running = true; let idx = 0;
+      const tick = () => {
+        idx++;
+        if (idx < tr.steps.length && sb.running) {
+          sb.step = tr.steps[idx];
+          if (sb.step.event === 'gem') Sound.gem(); else if (sb.step.event === 'victory') Sound.victory(); else if (sb.step.event === 'err') Sound.err(); else Sound.step();
+          render();
+          if (idx < tr.steps.length - 1) sb.timer = setTimeout(tick, 280);
+          else { sb.running = false; render(); }
+        }
+      };
+      render(); sb.timer = setTimeout(tick, 180); return;
+    }
+    if (btn.id === 'sbResetBtn') { Sound.tap(); resetSbStep(); render(); return; }
+    if (btn.id === 'sbCopyBtn') {
+      const txt = emitCodeLines(sb.main, sb.func, sb.codeLang, sb.func.length > 0).map(l => l.text).join('\n');
+      if (navigator.clipboard) navigator.clipboard.writeText(txt).catch(()=>{});
+      Sound.coin(); showToast(T(`已复制 ${sb.codeLang==='python'?'Python':'Swift'} 代码！`,`Copied ${sb.codeLang} code!`)); return;
+    }
+    if (handleEditorAction(btn, 'sb', sb, resetSbStep)) { render(); return; }
+
+    // Buddy Tab
+    if (btn.id === 'petBotBtn') {
+      Sound.pet(); buddyMood = 'cheering';
+      const qs = [
+        { zh: '循环能把 100 步变 2 块积木，是不是超像魔法？', en: 'Loops turn 100 steps into 2 blocks!' },
+        { zh: 'AI 是靠你喂给它的好数据学会本领的！', en: 'AI learns from clean training data!' },
+        { zh: '嘿嘿，被你摸头感觉 CPU 都清凉了 5 度！', en: 'Hehe, head pats cool my CPU down!' },
+      ];
+      buddyQuote = qs[Math.floor(Math.random() * qs.length)]; render();
+      setTimeout(() => { buddyMood = 'happy'; if (currentTab === 'buddy') render(); }, 1200); return;
+    }
+    if (btn.id === 'feedBtn') {
+      if (state.batteries > 0) { state.batteries--; state.xp += 35; saveState(); Sound.pet(); buddyMood = 'cheering'; buddyQuote = { zh: '能量满满 +35 XP！算力飙升！', en: 'Charged +35 XP! Brainpower soaring!' }; render(); }
+      else { Sound.err(); showToast(T('能量电池用完啦，快去通关或买一颗吧！','Out of batteries!')); }
+      return;
+    }
+    if (btn.id === 'buyBatBtn') {
+      if (state.coins >= 25) { state.coins -= 25; state.batteries++; saveState(); Sound.coin(); render(); }
+      else Sound.err();
+      return;
+    }
+    if (btn.id === 'unequipBtn') { Sound.tap(); state.headAcc = null; state.neckAcc = null; saveState(); render(); return; }
+    if (btn.dataset.acc) {
+      const a = ACCESSORIES.find(x => x.id === btn.dataset.acc);
+      if (!a) return;
+      if (!state.ownedAcc.includes(a.id)) {
+        if (state.coins < a.cost) { Sound.err(); showToast(T('星币不够，快去闯关赚星币吧！','Not enough coins!')); return; }
+        state.coins -= a.cost; state.ownedAcc.push(a.id);
+      }
+      if (a.slot === 'head') state.headAcc = a.id; else state.neckAcc = a.id;
+      saveState(); Sound.coin(); render(); return;
+    }
+
+    // Profile Settings
+    if (btn.id === 'toggleSoundBtn') { state.soundEnabled = !state.soundEnabled; saveState(); render(); return; }
+    if (btn.id === 'resetProgressBtn') {
+      if (confirm(T('确定清空全部学习进度？','Reset all progress?'))) { localStorage.removeItem(STORAGE_KEY); location.reload(); }
+      return;
+    }
+  });
+
+  document.addEventListener('input', (e) => {
+    if (e.target.id === 'sbNameInput') sb.name = e.target.value;
+    if (e.target.id === 'nickInput') state.nickname = e.target.value;
+  });
+
+  function handleEditorAction(btn, prefix, ctx, onMutate) {
+    const d = btn.dataset;
+    const g = (k) => d[prefix + k];
+    if (g('Emode')) { Sound.tap(); ctx.editorMode = g('Emode'); return true; }
+    if (g('Clang')) { Sound.tap(); ctx.codeLang = g('Clang'); return true; }
+    if (g('Wtab')) { Sound.tap(); ctx.tab = g('Wtab'); ctx.target = { type: ctx.tab }; return true; }
+    if (g('Clear')) {
+      Sound.tap(); onMutate();
+      if (prefix === 'cs') { ctx.main = cloneBlocks(ctx.level.starterMain || []); ctx.func = cloneBlocks(ctx.level.starterFunc || []); }
+      else { ctx.main = []; ctx.func = []; }
+      ctx.target = { type: ctx.tab }; return true;
+    }
+    if (g('Tgt')) {
+      Sound.tap();
+      const raw = g('Tgt');
+      if (raw === 'main' || raw === 'func') ctx.target = { type: raw };
+      else { const [, id, branch] = raw.split(':'); ctx.target = { type: 'container', id, branch }; }
+      return true;
+    }
+    if (g('Add')) {
+      onMutate(); Sound.snap();
+      const kind = g('Add');
+      const newB = mkB(kind, { repeatCount: 3, condition: (ctx.grid && ctx.grid.flat().includes('water') && !(ctx.level && ctx.level.allowed && ctx.level.allowed.includes('toggleSwitch'))) ? 'waterAhead' : 'wallAhead' });
+      insertBlockIn(ctx.target, ctx.main, ctx.func, newB);
+      if (BLOCK_META[kind].container) ctx.target = { type: 'container', id: newB.id, branch: 'then' };
+      return true;
+    }
+    if (g('Del')) {
+      onMutate(); Sound.tap();
+      const id = g('Del');
+      deleteBlockIn(ctx.main, id); deleteBlockIn(ctx.func, id);
+      if (ctx.target.id === id) ctx.target = { type: ctx.tab };
+      return true;
+    }
+    if (g('Mv')) {
+      onMutate(); Sound.tap();
+      const [id, off] = g('Mv').split(',');
+      moveBlockIn(ctx.main, id, Number(off)); moveBlockIn(ctx.func, id, Number(off));
+      return true;
+    }
+    if (g('Rep')) {
+      onMutate(); Sound.tap();
+      const [id, delta] = g('Rep').split(',');
+      const b = findBlockIn(ctx.main, id) || findBlockIn(ctx.func, id);
+      if (b) b.repeatCount = Math.max(2, Math.min(8, (b.repeatCount || 3) + Number(delta)));
+      return true;
+    }
+    if (g('Cond')) {
+      onMutate(); Sound.tap();
+      const b = findBlockIn(ctx.main, g('Cond')) || findBlockIn(ctx.func, g('Cond'));
+      if (b) {
+        const idx = SENSORS.findIndex(s => s.id === b.condition);
+        b.condition = SENSORS[(idx + 1) % SENSORS.length].id;
+      }
+      return true;
+    }
+    return false;
+  }
+
+  // Update clock
+  function tickClock() {
+    const d = new Date();
+    const el = document.getElementById('clockLabel');
+    if (el) el.textContent = `${d.getHours()}:${String(d.getMinutes()).padStart(2,'0')}`;
+  }
+  tickClock(); setInterval(tickClock, 30000);
+  render();
+})();
+</script>
+</body>
+</html>
