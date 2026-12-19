@@ -1,9 +1,9 @@
 <!DOCTYPE html>
-<html lang="zh-CN">
+<html lang="en">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-  <title>码趣星 · CodePlanet — 小学 1–6 年级编程大冒险 (iOS 交互预览)</title>
+  <title>CodePlanet — Grade 1–6 Coding & AI Adventure (iOS Interactive Preview)</title>
   <script src="https://www.gstatic.com/antigravity/web/dev/tailwindcss.min.js"></script>
   <style>
     * { -webkit-tap-highlight-color: transparent; box-sizing: border-box; }
@@ -386,12 +386,16 @@
   function loadState() {
     try {
       const raw = localStorage.getItem(STORAGE_KEY);
-      if (raw) return JSON.parse(raw);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        parsed.lang = 'en';
+        return parsed;
+      }
     } catch {}
     return {
       onboarded: false,
       nickname: '',
-      lang: 'zh',
+      lang: 'en',
       grade: 1,
       xp: 0,
       coins: 80,
@@ -416,7 +420,7 @@
   }
   const state = loadState();
   const saveState = () => { try { localStorage.setItem(STORAGE_KEY, JSON.stringify(state)); } catch {} };
-  const T = (zh, en) => state.lang === 'zh' ? zh : en;
+  const T = (_zh, en) => en;
   const getStage = () => [...STAGES].reverse().find(s => state.xp >= s.minXP) || STAGES[0];
   const getGradeObj = (g = state.grade) => GRADES.find(x => x.id === g) || GRADES[0];
 
@@ -642,7 +646,7 @@
       if (!py) push('}', null, 0);
       push('', null, 0);
     }
-    if (!mainBlocks.length) push(py ? '# 点击下方积木开始编写程序' : '// Tap blocks below to code', null, 0);
+    if (!mainBlocks.length) push(py ? '# Tap blocks below to write code' : '// Tap blocks below to write code', null, 0);
     else emit(mainBlocks, 0);
     return lines;
   }
@@ -903,12 +907,7 @@
   function renderOnboarding() {
     document.getElementById('tabBar').classList.add('hidden');
     document.getElementById('screenRoot').innerHTML = `<div class="flex-1 overflow-y-auto px-5 py-4 space-y-4 bg-gradient-to-b from-sky-50 to-[#F4F7FC]">
-      <div class="flex justify-end">
-        <div class="bg-white border border-slate-200 rounded-full p-0.5 flex text-xs font-bold">
-          <button data-setlang="zh" class="px-3 py-1 rounded-full ${state.lang==='zh'?'bg-blue-500 text-white':'text-slate-500'}">简体中文</button>
-          <button data-setlang="en" class="px-3 py-1 rounded-full ${state.lang==='en'?'bg-blue-500 text-white':'text-slate-500'}">English</button>
-        </div>
-      </div>
+
       <div class="flex flex-col items-center text-center space-y-1">
         ${renderBotSVG(112, 'cheering')}
         <h1 class="text-2xl font-black text-slate-800">${T('欢迎来到「码趣星」','Welcome to CodePlanet')}</h1>
@@ -961,7 +960,7 @@
         <span class="px-2 py-1 rounded-full bg-slate-100">🔥 ${state.streak}</span>
         <span class="px-2 py-1 rounded-full bg-slate-100">❤️ ${state.hearts}</span>
         <span class="px-2 py-1 rounded-full bg-slate-100">🪙 ${state.coins}</span>
-        <button data-togglelang="1" class="px-2 py-1 rounded-full bg-blue-50 text-blue-600 text-[11px]">${state.lang==='zh'?'中':'EN'}</button>
+
       </div>
     </div>
     <div class="flex-1 overflow-y-auto px-4 py-3.5 space-y-4" style="background:linear-gradient(180deg, ${g.soft} 0%, #F4F7FC 45%)">
@@ -1228,13 +1227,7 @@
       </div>
 
       <div class="bg-white rounded-3xl border border-slate-200 p-4 space-y-3 shadow-sm text-xs font-bold">
-        <div class="flex justify-between items-center">
-          <span>🌐 ${T('界面语言','Language')}</span>
-          <div class="flex gap-1">
-            <button data-setlang="zh" class="px-2.5 py-1 rounded-full ${state.lang==='zh'?'bg-blue-500 text-white':'bg-slate-100 text-slate-600'}">简体中文</button>
-            <button data-setlang="en" class="px-2.5 py-1 rounded-full ${state.lang==='en'?'bg-blue-500 text-white':'bg-slate-100 text-slate-600'}">English</button>
-          </div>
-        </div>
+
         <div class="flex justify-between items-center">
           <span>🔊 ${T('编程音效','Sound Effects')}</span>
           <button id="toggleSoundBtn" class="px-3 py-1 rounded-full ${state.soundEnabled?'bg-emerald-500 text-white':'bg-slate-200 text-slate-600'}">${state.soundEnabled?T('已开启','ON'):T('已静音','OFF')}</button>
@@ -1400,7 +1393,15 @@
           </div>
           ${s.reward.bat?`<div class="text-xs font-extrabold text-emerald-700 bg-emerald-50 py-1 rounded-full">🔋 ${T('首通奖励：+1 能量电池！','First Clear: +1 Battery!')}</div>`:''}
           ${lvl.opensAILab?`<button id="winOpenAILab" style="background:#8B5CF6;box-shadow:0 3px 0 #6736C9" class="chunky w-full py-2.5 rounded-xl text-white text-xs font-black">🧠 ${T('进入 AI 训练实验室','Open AI Classifier Lab')}</button>`:''}
-          <button id="winNextBtn" style="background:#22C55E;box-shadow:0 3px 0 #159A45" class="chunky w-full py-2.5 rounded-xl text-white text-sm font-black">${T('继续冒险 →','Continue →')}</button>
+          ${(() => {
+            let nextLabel = 'Back to Map';
+            if (s.modeType === 'level') {
+              const list = ALL_LEVELS.filter(l => l.grade === lvl.grade);
+              const idx = list.findIndex(x => x.id === lvl.id);
+              if (idx >= 0 && idx + 1 < list.length) nextLabel = 'Next: ' + list[idx + 1].titleEn + ' →';
+            }
+            return `<button id="winNextBtn" style="background:#22C55E;box-shadow:0 3px 0 #159A45" class="chunky w-full py-2.5 rounded-xl text-white text-sm font-black">${nextLabel}</button>`;
+          })()}
         </div>
       </div>` : ''}`;
   }
@@ -1645,9 +1646,7 @@
     const btn = e.target.closest('button, [data-paint]');
     if (!btn) return;
 
-    // Language & Onboarding
-    if (btn.dataset.setlang) { Sound.tap(); state.lang = btn.dataset.setlang; saveState(); render(); return; }
-    if (btn.dataset.togglelang) { Sound.tap(); state.lang = state.lang === 'zh' ? 'en' : 'zh'; saveState(); render(); return; }
+    // Onboarding
     if (btn.dataset.pickgrade) { Sound.tap(); state.grade = Number(btn.dataset.pickgrade); render(); return; }
     if (btn.id === 'startAppBtn') {
       const inp = document.getElementById('nickInput');

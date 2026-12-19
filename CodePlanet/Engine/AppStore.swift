@@ -12,7 +12,8 @@ final class AppStore: ObservableObject {
 
     init() {
         if let data = UserDefaults.standard.data(forKey: "CodePlanet.playerProfile.v1"),
-           let decoded = try? JSONDecoder().decode(PlayerProfile.self, from: data) {
+           var decoded = try? JSONDecoder().decode(PlayerProfile.self, from: data) {
+            decoded.language = .en
             self.profile = decoded
         } else {
             self.profile = PlayerProfile()
@@ -21,11 +22,11 @@ final class AppStore: ObservableObject {
     }
 
     var lang: AppLanguage {
-        profile.language
+        .en
     }
 
     func t(_ zh: String, _ en: String) -> String {
-        lang == .zhHans ? zh : en
+        en
     }
 
     func save() {
@@ -66,10 +67,10 @@ final class AppStore: ObservableObject {
 
     // MARK: - Onboarding & Settings
 
-    func completeOnboarding(nickname: String, grade: GradeLevel, language: AppLanguage) {
+    func completeOnboarding(nickname: String, grade: GradeLevel, language: AppLanguage = .en) {
         profile.nickname = nickname.trimmingCharacters(in: .whitespacesAndNewlines)
         profile.selectedGrade = grade
-        profile.language = language
+        profile.language = .en
         profile.hasCompletedOnboarding = true
         refreshDailyStreakIfNeeded()
     }
@@ -79,11 +80,11 @@ final class AppStore: ObservableObject {
     }
 
     func setLanguage(_ language: AppLanguage) {
-        profile.language = language
+        profile.language = .en
     }
 
     func toggleLanguage() {
-        profile.language = (profile.language == .zhHans) ? .en : .zhHans
+        profile.language = .en
     }
 
     func setDailyGoal(_ count: Int) {
@@ -293,14 +294,14 @@ final class AppStore: ObservableObject {
     func last7DaysActivity() -> [(label: String, count: Int)] {
         let cal = Calendar(identifier: .gregorian)
         let f = DateFormatter()
-        f.locale = Locale(identifier: lang == .zhHans ? "zh_CN" : "en_US")
-        f.dateFormat = lang == .zhHans ? "E" : "EEE"
+        f.locale = Locale(identifier: "en_US")
+        f.dateFormat = "EEE"
 
         return (0..<7).reversed().map { offset in
             let date = cal.date(byAdding: .day, value: -offset, to: Date()) ?? Date()
             let key = Self.todayKey(from: date)
             let record = profile.activityHistory.first(where: { $0.dateKey == key })
-            let label = offset == 0 ? t("今", "Now") : String(f.string(from: date).prefix(2))
+            let label = offset == 0 ? "Now" : String(f.string(from: date).prefix(2))
             return (label: label, count: record?.levelsCleared ?? 0)
         }
     }
@@ -383,9 +384,8 @@ final class AppStore: ObservableObject {
     }
 
     func resetAllProgress() {
-        let currentLang = profile.language
         var fresh = PlayerProfile()
-        fresh.language = currentLang
+        fresh.language = .en
         fresh.hasCompletedOnboarding = true
         fresh.lastActiveDateKey = Self.todayKey()
         profile = fresh

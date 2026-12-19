@@ -558,7 +558,7 @@ enum CodeInterpreter {
         }
 
         if workspace.mainBlocks.isEmpty {
-            push(language == .python ? "# 点击下方积木开始编写程序" : "// Tap blocks below to write code", blockId: nil, indent: 0)
+            push(language == .python ? "# Tap blocks below to write code" : "// Tap blocks below to write code", blockId: nil, indent: 0)
         } else {
             emitBlocks(workspace.mainBlocks, indent: 0)
         }

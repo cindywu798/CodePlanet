@@ -227,7 +227,7 @@ struct SandboxTabView: View {
                     VStack(spacing: 4) {
                         Image(systemName: "cpu.fill")
                             .font(.system(size: 16, weight: .bold))
-                        Text(lang == .zhHans ? "起点(\(startDir.label(.zhHans)))" : "Start")
+                        Text("Start (\(startDir.label(.en)))")
                             .font(.system(size: 11, weight: .bold, design: .rounded))
                             .lineLimit(1)
                     }

@@ -5,7 +5,6 @@ struct CodingSessionView: View {
     let mode: CodeSessionMode
     @ObservedObject var store: AppStore
     var onOpenAILab: (() -> Void)? = nil
-    var onAdvanceToNext: ((CodingLevel) -> Void)? = nil
 
     @Environment(\.dismiss) private var dismiss
     @StateObject private var vm: CodingSessionViewModel
@@ -14,13 +13,11 @@ struct CodingSessionView: View {
     init(
         mode: CodeSessionMode,
         store: AppStore,
-        onOpenAILab: (() -> Void)? = nil,
-        onAdvanceToNext: ((CodingLevel) -> Void)? = nil
+        onOpenAILab: (() -> Void)? = nil
     ) {
         self.mode = mode
         self.store = store
         self.onOpenAILab = onOpenAILab
-        self.onAdvanceToNext = onAdvanceToNext
         self._vm = StateObject(wrappedValue: CodingSessionViewModel(mode: mode, store: store))
     }
 
@@ -28,7 +25,7 @@ struct CodingSessionView: View {
     private var level: CodingLevel { vm.level }
 
     private var nextCampaignLevel: CodingLevel? {
-        guard case .level(let current) = mode else { return nil }
+        guard case .level(let current) = vm.mode else { return nil }
         let list = LevelCatalog.levels(for: current.grade)
         guard let idx = list.firstIndex(where: { $0.id == current.id }), idx + 1 < list.count else {
             return nil
@@ -37,97 +34,104 @@ struct CodingSessionView: View {
     }
 
     var body: some View {
-        ZStack {
-            LinearGradient(
-                colors: [Color(hex: level.grade.softBgHex), AppTheme.canvas],
-                startPoint: .top,
-                endPoint: .bottom
-            )
-            .ignoresSafeArea()
+        ScrollViewReader { proxy in
+            ZStack {
+                LinearGradient(
+                    colors: [Color(hex: level.grade.softBgHex), AppTheme.canvas],
+                    startPoint: .top,
+                    endPoint: .bottom
+                )
+                .ignoresSafeArea()
 
-            VStack(spacing: 10) {
-                topBar
+                VStack(spacing: 10) {
+                    topBar
 
-                ScrollView(showsIndicators: false) {
-                    VStack(spacing: 10) {
-                        // Interactive Planet Stage Grid
-                        ZStack(alignment: .topTrailing) {
-                            StageGridView(
-                                rows: level.rows,
-                                cols: level.cols,
-                                grid: level.grid,
-                                step: vm.currentStep,
-                                robotStage: store.profile.robotStage,
-                                headAccessory: store.profile.equippedHead,
-                                neckAccessory: store.profile.equippedNeck,
-                                mood: vm.robotMood
-                            )
-                            .frame(height: 224)
+                    ScrollView(showsIndicators: false) {
+                        VStack(spacing: 10) {
+                            Color.clear
+                                .frame(height: 0)
+                                .id("sessionTop")
 
-                            // Gem counter badge
-                            if level.totalGems > 0 {
-                                HStack(spacing: 4) {
-                                    Image(systemName: "diamond.fill")
-                                        .font(.system(size: 12, weight: .bold))
-                                        .foregroundColor(Color(hex: 0xF59E0B))
-                                    Text("\(vm.currentStep.collectedGems.count)/\(level.totalGems)")
-                                        .font(.system(size: 12, weight: .heavy, design: .rounded))
-                                        .foregroundColor(AppTheme.textPrimary)
+                            // Interactive Planet Stage Grid
+                            ZStack(alignment: .topTrailing) {
+                                StageGridView(
+                                    rows: level.rows,
+                                    cols: level.cols,
+                                    grid: level.grid,
+                                    step: vm.currentStep,
+                                    robotStage: store.profile.robotStage,
+                                    headAccessory: store.profile.equippedHead,
+                                    neckAccessory: store.profile.equippedNeck,
+                                    mood: vm.robotMood
+                                )
+                                .id(level.id)
+                                .frame(height: 224)
+
+                                // Gem counter badge
+                                if level.totalGems > 0 {
+                                    HStack(spacing: 4) {
+                                        Image(systemName: "diamond.fill")
+                                            .font(.system(size: 12, weight: .bold))
+                                            .foregroundColor(Color(hex: 0xF59E0B))
+                                        Text("\(vm.currentStep.collectedGems.count)/\(level.totalGems)")
+                                            .font(.system(size: 12, weight: .heavy, design: .rounded))
+                                            .foregroundColor(AppTheme.textPrimary)
+                                    }
+                                    .padding(.horizontal, 10)
+                                    .padding(.vertical, 5)
+                                    .background(Capsule().fill(Color.white.opacity(0.95)))
+                                    .shadow(color: Color.black.opacity(0.08), radius: 4, y: 2)
+                                    .padding(8)
                                 }
-                                .padding(.horizontal, 10)
-                                .padding(.vertical, 5)
-                                .background(Capsule().fill(Color.white.opacity(0.95)))
-                                .shadow(color: Color.black.opacity(0.08), radius: 4, y: 2)
-                                .padding(8)
                             }
+
+                            // Bit Coach Speech Bubble + Hint Toggle
+                            coachBubble
+
+                            // Execution Controls (Run, Step, Speed, Reset)
+                            controlBar
+
+                            // Block & Python/Swift Editor
+                            BlockEditorView(
+                                lang: lang,
+                                workspace: vm.workspace,
+                                activeTab: vm.activeTab,
+                                allowFunctionTab: level.allowFunctionTab,
+                                insertTarget: vm.insertTarget,
+                                editorMode: vm.editorMode,
+                                codeLanguage: vm.codeLanguage,
+                                activeBlockId: vm.currentStep.activeBlockId,
+                                emittedLines: vm.emittedLines,
+                                allowedBlocks: level.allowedBlocks,
+                                parBlocks: level.parBlocks,
+                                onSelectTab: { vm.selectWorkspaceTab($0) },
+                                onSelectTarget: { vm.selectTarget($0) },
+                                onAddBlock: { vm.addBlock($0) },
+                                onDeleteBlock: { vm.deleteBlock(id: $0) },
+                                onMoveBlock: { vm.moveBlock(id: $0, offset: $1) },
+                                onAdjustRepeat: { vm.adjustRepeat(id: $0, delta: $1) },
+                                onCycleCondition: { vm.cycleCondition(id: $0) },
+                                onChangeEditorMode: {
+                                    SoundManager.shared.playTap()
+                                    vm.editorMode = $0
+                                },
+                                onChangeCodeLanguage: {
+                                    SoundManager.shared.playTap()
+                                    vm.codeLanguage = $0
+                                },
+                                onClear: { vm.clearProgram() }
+                            )
                         }
-
-                        // Bit Coach Speech Bubble + Hint Toggle
-                        coachBubble
-
-                        // Execution Controls (Run, Step, Speed, Reset)
-                        controlBar
-
-                        // Block & Python/Swift Editor
-                        BlockEditorView(
-                            lang: lang,
-                            workspace: vm.workspace,
-                            activeTab: vm.activeTab,
-                            allowFunctionTab: level.allowFunctionTab,
-                            insertTarget: vm.insertTarget,
-                            editorMode: vm.editorMode,
-                            codeLanguage: vm.codeLanguage,
-                            activeBlockId: vm.currentStep.activeBlockId,
-                            emittedLines: vm.emittedLines,
-                            allowedBlocks: level.allowedBlocks,
-                            parBlocks: level.parBlocks,
-                            onSelectTab: { vm.selectWorkspaceTab($0) },
-                            onSelectTarget: { vm.selectTarget($0) },
-                            onAddBlock: { vm.addBlock($0) },
-                            onDeleteBlock: { vm.deleteBlock(id: $0) },
-                            onMoveBlock: { vm.moveBlock(id: $0, offset: $1) },
-                            onAdjustRepeat: { vm.adjustRepeat(id: $0, delta: $1) },
-                            onCycleCondition: { vm.cycleCondition(id: $0) },
-                            onChangeEditorMode: {
-                                SoundManager.shared.playTap()
-                                vm.editorMode = $0
-                            },
-                            onChangeCodeLanguage: {
-                                SoundManager.shared.playTap()
-                                vm.codeLanguage = $0
-                            },
-                            onClear: { vm.clearProgram() }
-                        )
+                        .padding(.horizontal, 14)
+                        .padding(.bottom, 22)
+                        .frame(maxWidth: 640)
+                        .frame(maxWidth: .infinity)
                     }
-                    .padding(.horizontal, 14)
-                    .padding(.bottom, 22)
-                    .frame(maxWidth: 640)
-                    .frame(maxWidth: .infinity)
                 }
-            }
 
-            if let summary = vm.rewardSummary {
-                victoryOverlay(summary: summary)
+                if let summary = vm.rewardSummary {
+                    victoryOverlay(summary: summary, scrollProxy: proxy)
+                }
             }
         }
     }
@@ -333,7 +337,7 @@ struct CodingSessionView: View {
 
     // MARK: - Victory Overlay
 
-    private func victoryOverlay(summary: SessionRewardSummary) -> some View {
+    private func victoryOverlay(summary: SessionRewardSummary, scrollProxy: ScrollViewProxy) -> some View {
         ZStack {
             Color.black.opacity(0.45).ignoresSafeArea()
 
@@ -346,7 +350,7 @@ struct CodingSessionView: View {
                     size: 108
                 )
 
-                Text(lang == .zhHans ? "太棒了！代码运行成功！" : "Awesome! Mission Cleared!")
+                Text("Awesome! Mission Cleared!")
                     .font(.system(size: 22, weight: .heavy, design: .rounded))
                     .foregroundColor(AppTheme.textPrimary)
 
@@ -362,7 +366,7 @@ struct CodingSessionView: View {
 
                 // Efficiency & rewards
                 HStack(spacing: 10) {
-                    rewardPill(icon: "cube.fill", color: AppTheme.blue, text: "\(summary.blocksUsed)/\(summary.parBlocks) \(lang == .zhHans ? "积木" : "blk")")
+                    rewardPill(icon: "cube.fill", color: AppTheme.blue, text: "\(summary.blocksUsed)/\(summary.parBlocks) blk")
                     rewardPill(icon: "sparkles", color: AppTheme.violet, text: "+\(summary.xpEarned) XP")
                     rewardPill(icon: "bitcoinsign.circle.fill", color: AppTheme.orange, text: "+\(summary.coinsEarned)")
                 }
@@ -371,7 +375,7 @@ struct CodingSessionView: View {
                     HStack(spacing: 6) {
                         Image(systemName: "battery.100.bolt")
                             .foregroundColor(AppTheme.green)
-                        Text(lang == .zhHans ? "首次通关奖励：+1 能量电池！" : "First Clear Bonus: +1 Energy Battery!")
+                        Text("First Clear Bonus: +1 Energy Battery!")
                             .font(.system(size: 13, weight: .bold, design: .rounded))
                             .foregroundColor(AppTheme.greenDeep)
                     }
@@ -384,26 +388,30 @@ struct CodingSessionView: View {
                     if level.opensAILab, let openLab = onOpenAILab {
                         Button {
                             dismiss()
-                            DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) {
+                            DispatchQueue.main.asyncAfter(deadline: .now() + 0.55) {
                                 openLab()
                             }
                         } label: {
                             HStack(spacing: 6) {
                                 Image(systemName: "brain.head.profile")
-                                Text(lang == .zhHans ? "进入 AI 分类训练实验室" : "Open AI Classifier Lab")
+                                Text("Open AI Classifier Lab")
                             }
                             .frame(maxWidth: .infinity)
                         }
                         .buttonStyle(ChunkyButtonStyle(fill: AppTheme.violet, shadow: AppTheme.violetDeep))
                     }
 
-                    if let nextLvl = nextCampaignLevel, let onAdvance = onAdvanceToNext {
+                    if let nextLvl = nextCampaignLevel {
                         Button {
                             SoundManager.shared.playTap()
-                            onAdvance(nextLvl)
+                            HapticsManager.shared.tap()
+                            withAnimation(.easeInOut(duration: 0.2)) {
+                                vm.load(mode: .level(nextLvl))
+                            }
+                            scrollProxy.scrollTo("sessionTop", anchor: .top)
                         } label: {
                             HStack(spacing: 6) {
-                                Text(lang == .zhHans ? "挑战下一关：\(nextLvl.title.zh)" : "Next: \(nextLvl.title.en)")
+                                Text("Next: \(nextLvl.title.en)")
                                 Image(systemName: "arrow.right.circle.fill")
                             }
                             .frame(maxWidth: .infinity)
@@ -415,7 +423,7 @@ struct CodingSessionView: View {
                         SoundManager.shared.playTap()
                         dismiss()
                     } label: {
-                        Text(lang == .zhHans ? "返回星图" : "Back to Map")
+                        Text("Back to Map")
                             .frame(maxWidth: .infinity)
                     }
                     .buttonStyle(ChunkyButtonStyle(

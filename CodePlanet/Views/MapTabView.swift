@@ -83,12 +83,16 @@ struct MapTabView: View {
                     if store.profile.hearts > 0 {
                         onStartSession(.level(lvl))
                     } else {
-                        showHeartSheet = true
+                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
+                            showHeartSheet = true
+                        }
                     }
                 },
                 onOpenAILab: lvl.opensAILab ? {
                     selectedLevel = nil
-                    onOpenAILab()
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
+                        onOpenAILab()
+                    }
                 } : nil
             )
         }
@@ -131,19 +135,6 @@ struct MapTabView: View {
             .buttonStyle(.plain)
 
             hudPill(icon: "bitcoinsign.circle.fill", color: AppTheme.goldDeep, value: "\(store.profile.coins)")
-
-            Button {
-                SoundManager.shared.playTap()
-                store.toggleLanguage()
-            } label: {
-                Text(lang.shortBadge)
-                    .font(.system(size: 11, weight: .black, design: .rounded))
-                    .foregroundColor(AppTheme.blue)
-                    .padding(.horizontal, 8)
-                    .padding(.vertical, 6)
-                    .background(Capsule().fill(AppTheme.blue.opacity(0.12)))
-            }
-            .buttonStyle(.plain)
         }
     }
 

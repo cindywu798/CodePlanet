@@ -26,9 +26,6 @@ struct LText: Codable, Hashable {
     let en: String
 
     func value(_ lang: AppLanguage) -> String {
-        switch lang {
-        case .zhHans: return zh
-        case .en: return en
-        }
+        en
     }
 }

@@ -65,14 +65,9 @@ struct ContentView: View {
                     CodingSessionView(
                         mode: mode,
                         store: store,
-                        onOpenAILab: { showAILab = true },
-                        onAdvanceToNext: { nextLvl in
-                            activeSession = nil
-                            DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) {
-                                activeSession = .level(nextLvl)
-                            }
-                        }
+                        onOpenAILab: { showAILab = true }
                     )
+                    .id(mode.id)
                 }
                 .sheet(isPresented: $showAILab) {
                     AILabView(store: store)
@@ -91,12 +86,11 @@ struct ContentView: View {
     }
 }
 
-/// First-launch bilingual welcome, nickname, and Grade 1–6 coding planet picker.
+/// First-launch welcome, nickname, and Grade 1–6 coding planet picker.
 private struct OnboardingPlanetView: View {
     @EnvironmentObject private var store: AppStore
     @State private var nickname: String = ""
     @State private var pickedGrade: GradeLevel = .grade1
-    @State private var pickedLang: AppLanguage = .zhHans
 
     private let columns = [
         GridItem(.flexible(), spacing: 12),
@@ -114,30 +108,6 @@ private struct OnboardingPlanetView: View {
 
             ScrollView(showsIndicators: false) {
                 VStack(spacing: 18) {
-                    // Top language toggle pill
-                    HStack {
-                        Spacer()
-                        HStack(spacing: 4) {
-                            ForEach(AppLanguage.allCases) { l in
-                                Button {
-                                    SoundManager.shared.playTap()
-                                    pickedLang = l
-                                } label: {
-                                    Text(l.displayName)
-                                        .font(.system(size: 12, weight: .bold, design: .rounded))
-                                        .foregroundColor(pickedLang == l ? .white : AppTheme.textSecondary)
-                                        .padding(.horizontal, 10)
-                                        .padding(.vertical, 6)
-                                        .background(Capsule().fill(pickedLang == l ? AppTheme.blue : Color.white))
-                                }
-                                .buttonStyle(.plain)
-                            }
-                        }
-                        .padding(3)
-                        .background(Capsule().fill(Color.white.opacity(0.9)).overlay(Capsule().stroke(AppTheme.border, lineWidth: 1)))
-                    }
-                    .padding(.top, 6)
-
                     RobotMascotView(
                         stage: .blockBot,
                         headAccessory: .geekGlasses,
@@ -145,22 +115,23 @@ private struct OnboardingPlanetView: View {
                         mood: .cheering,
                         size: 128
                     )
+                    .padding(.top, 16)
 
                     VStack(spacing: 6) {
-                        Text(pickedLang == .zhHans ? "欢迎来到「码趣星」" : "Welcome to CodePlanet")
+                        Text("Welcome to CodePlanet")
                             .font(.system(size: 28, weight: .heavy, design: .rounded))
                             .foregroundColor(AppTheme.textPrimary)
-                        Text(pickedLang == .zhHans ? "从图标积木到 Python 与 AI，和比特一起玩转编程！" : "From icon blocks to Python & AI — code with Bit!")
+                        Text("From icon blocks to Python & AI — code with Bit!")
                             .font(.system(size: 14, weight: .semibold, design: .rounded))
                             .foregroundColor(AppTheme.textSecondary)
                             .multilineTextAlignment(.center)
                     }
 
                     VStack(alignment: .leading, spacing: 8) {
-                        Text(pickedLang == .zhHans ? "小小编程家昵称" : "Coder Nickname")
+                        Text("Coder Nickname")
                             .font(.system(size: 13, weight: .bold, design: .rounded))
                             .foregroundColor(AppTheme.textSecondary)
-                        TextField(pickedLang == .zhHans ? "例如：乐乐、星仔（可不填）" : "e.g. Leo, Mia (optional)", text: $nickname)
+                        TextField("e.g. Leo, Mia (optional)", text: $nickname)
                             .font(.system(size: 15, weight: .semibold, design: .rounded))
                             .padding(.horizontal, 14)
                             .padding(.vertical, 11)
@@ -170,7 +141,7 @@ private struct OnboardingPlanetView: View {
                     }
 
                     VStack(alignment: .leading, spacing: 10) {
-                        Text(pickedLang == .zhHans ? "选择起始年级（随时可以自由切换）" : "Pick Starting Grade (switch anytime)")
+                        Text("Pick Starting Grade (switch anytime)")
                             .font(.system(size: 13, weight: .bold, design: .rounded))
                             .foregroundColor(AppTheme.textSecondary)
 
@@ -193,10 +164,10 @@ private struct OnboardingPlanetView: View {
                                                     .foregroundColor(.white)
                                             }
                                         }
-                                        Text(grade.title(pickedLang))
+                                        Text(grade.title(.en))
                                             .font(.system(size: 17, weight: .heavy, design: .rounded))
                                             .foregroundColor(selected ? .white : AppTheme.textPrimary)
-                                        Text(grade.summary(pickedLang))
+                                        Text(grade.summary(.en))
                                             .font(.system(size: 11, weight: .medium, design: .rounded))
                                             .foregroundColor(selected ? .white.opacity(0.92) : AppTheme.textSecondary)
                                             .lineLimit(2)
@@ -221,10 +192,10 @@ private struct OnboardingPlanetView: View {
                     Button {
                         SoundManager.shared.playVictory()
                         HapticsManager.shared.success()
-                        store.completeOnboarding(nickname: nickname, grade: pickedGrade, language: pickedLang)
+                        store.completeOnboarding(nickname: nickname, grade: pickedGrade, language: .en)
                     } label: {
                         HStack(spacing: 8) {
-                            Text(pickedLang == .zhHans ? "开启\(pickedGrade.title(.zhHans))编程冒险" : "Start \(pickedGrade.title(.en)) Adventure")
+                            Text("Start \(pickedGrade.title(.en)) Adventure")
                             Image(systemName: "arrow.right.circle.fill")
                         }
                         .frame(maxWidth: .infinity)

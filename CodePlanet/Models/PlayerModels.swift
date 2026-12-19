@@ -164,7 +164,7 @@ struct DailyActivityRecord: Codable, Hashable {
 struct PlayerProfile: Codable {
     var nickname: String = ""
     var hasCompletedOnboarding: Bool = false
-    var language: AppLanguage = .zhHans
+    var language: AppLanguage = .en
     var selectedGrade: GradeLevel = .grade1
     var xp: Int = 0
     var coins: Int = 60

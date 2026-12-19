@@ -213,38 +213,13 @@ struct ProfileTabView: View {
         .planetCard(cornerRadius: 22, padding: 16)
     }
 
-    // MARK: - Language & Parent Settings
+    // MARK: - Settings
 
     private var settingsCard: some View {
         VStack(alignment: .leading, spacing: 14) {
-            Text(lang == .zhHans ? "语言与家长设置" : "Language & Settings")
+            Text("Settings")
                 .font(.system(size: 16, weight: .heavy, design: .rounded))
                 .foregroundColor(AppTheme.textPrimary)
-
-            // Bilingual switcher
-            HStack {
-                Label(lang == .zhHans ? "界面语言" : "Language", systemImage: "globe")
-                    .font(.system(size: 14, weight: .bold, design: .rounded))
-                Spacer()
-                HStack(spacing: 4) {
-                    ForEach(AppLanguage.allCases) { l in
-                        Button {
-                            SoundManager.shared.playTap()
-                            store.setLanguage(l)
-                        } label: {
-                            Text(l.displayName)
-                                .font(.system(size: 12, weight: .bold, design: .rounded))
-                                .foregroundColor(store.lang == l ? .white : AppTheme.textSecondary)
-                                .padding(.horizontal, 10)
-                                .padding(.vertical, 6)
-                                .background(Capsule().fill(store.lang == l ? AppTheme.blue : Color(hex: 0xF1F5F9)))
-                        }
-                        .buttonStyle(.plain)
-                    }
-                }
-            }
-
-            Divider()
 
             Toggle(isOn: $soundEnabled) {
                 Label(lang == .zhHans ? "编程音效" : "Sound Effects", systemImage: "speaker.wave.2.fill")

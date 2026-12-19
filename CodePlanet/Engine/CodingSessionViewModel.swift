@@ -43,8 +43,8 @@ struct SessionRewardSummary: Equatable {
 /// ViewModel powering animated block execution, single-stepping, code highlighting, and level completion.
 @MainActor
 final class CodingSessionViewModel: ObservableObject {
-    let mode: CodeSessionMode
-    let level: CodingLevel
+    @Published var mode: CodeSessionMode
+    @Published var level: CodingLevel
     private unowned let store: AppStore
 
     @Published var workspace: ProgramWorkspace
@@ -93,6 +93,41 @@ final class CodingSessionViewModel: ObservableObject {
 
     deinit {
         playbackTask?.cancel()
+    }
+
+    func load(mode newMode: CodeSessionMode) {
+        playbackTask?.cancel()
+        playbackTask = nil
+        mode = newMode
+        level = newMode.level
+        workspace = ProgramWorkspace(
+            mainBlocks: newMode.level.starterMainBlocks,
+            functionBlocks: newMode.level.starterFunctionBlocks
+        )
+        activeTab = .main
+        insertTarget = .mainRoot
+        editorMode = newMode.level.grade.defaultsToDualCodeView ? .dual : .blocks
+        isRunning = false
+        hasFinishedRun = false
+        lastOutcome = nil
+        trace = nil
+        stepIndex = 0
+        totalStepsCount = 1
+        showHint = false
+        rewardSummary = nil
+        currentStep = ExecutionStep(
+            id: 0,
+            activeBlockId: nil,
+            pos: newMode.level.startPos,
+            dir: newMode.level.startDir,
+            collectedGems: [],
+            toggledSwitches: [],
+            gatesOpen: false,
+            trail: [newMode.level.startPos],
+            event: .start,
+            message: newMode.level.objective
+        )
+        statusBanner = newMode.level.objective
     }
 
     var emittedLines: [EmittedCodeLine] {
