@@ -156,29 +156,72 @@ def ensure_internal_group(bundle_id: str, group_name: str = "Internal Testers"):
         return
     app_id = app["id"]
     res = api_request("GET", f"/v1/apps/{app_id}/betaGroups")
+    group_id = None
     for g in res.get("data", []):
         attrs = g.get("attributes", {})
         if attrs.get("isInternalGroup"):
-            print(f"Internal beta group already exists: {attrs.get('name')} (id={g['id']})")
-            return
-    created = api_request(
-        "POST",
-        "/v1/betaGroups",
-        {
-            "data": {
-                "type": "betaGroups",
-                "attributes": {
-                    "name": group_name,
-                    "isInternalGroup": True,
-                    "hasAccessToAllBuilds": True,
+            group_id = g["id"]
+            print(f"Internal beta group already exists: {attrs.get('name')} (id={group_id})")
+            break
+
+    if not group_id:
+        created = api_request(
+            "POST",
+            "/v1/betaGroups",
+            {
+                "data": {
+                    "type": "betaGroups",
+                    "attributes": {
+                        "name": group_name,
+                        "isInternalGroup": True,
+                        "hasAccessToAllBuilds": True,
+                    },
+                    "relationships": {
+                        "app": {"data": {"type": "apps", "id": app_id}}
+                    },
+                }
+            },
+        )
+        group_id = created["data"]["id"]
+        print(f"Created internal beta group with automatic build access: {group_id}")
+
+    # Automatically invite all team users (Account Holder / Admin) if not already in group
+    existing = api_request("GET", f"/v1/betaGroups/{group_id}/betaTesters").get("data", [])
+    existing_emails = {
+        (t.get("attributes", {}).get("email") or "").lower()
+        for t in existing
+    }
+    users = api_request("GET", "/v1/users").get("data", [])
+    for u in users:
+        attrs = u.get("attributes", {})
+        email = (attrs.get("username") or "").strip()
+        if not email or email.lower() in existing_emails:
+            continue
+        first = attrs.get("firstName") or "Team"
+        last = attrs.get("lastName") or "Tester"
+        try:
+            invited = api_request(
+                "POST",
+                "/v1/betaTesters",
+                {
+                    "data": {
+                        "type": "betaTesters",
+                        "attributes": {
+                            "email": email,
+                            "firstName": first,
+                            "lastName": last,
+                        },
+                        "relationships": {
+                            "betaGroups": {
+                                "data": [{"type": "betaGroups", "id": group_id}]
+                            }
+                        },
+                    }
                 },
-                "relationships": {
-                    "app": {"data": {"type": "apps", "id": app_id}}
-                },
-            }
-        },
-    )
-    print(f"Created internal beta group with automatic build access: {created['data']['id']}")
+            )
+            print(f"Invited internal tester {email} (id={invited['data']['id']})")
+        except Exception as exc:
+            print(f"Skipping tester {email}: {exc}")
 
 
 def main():
