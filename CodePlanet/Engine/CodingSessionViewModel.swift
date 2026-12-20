@@ -130,6 +130,29 @@ final class CodingSessionViewModel: ObservableObject {
         statusBanner = newMode.level.objective
     }
 
+    #if DEBUG
+    func preloadScreenshotDemo(mainBlocks: [CodeBlock], editorMode overrideMode: EditorViewMode, stepForwardCount: Int) {
+        workspace = ProgramWorkspace(mainBlocks: mainBlocks, functionBlocks: level.starterFunctionBlocks)
+        editorMode = overrideMode
+        if stepForwardCount > 0 {
+            let result = CodeInterpreter.run(
+                grid: level.grid,
+                rows: level.rows,
+                cols: level.cols,
+                startPos: level.startPos,
+                startDir: level.startDir,
+                workspace: workspace
+            )
+            let clampedIdx = min(stepForwardCount, max(0, result.steps.count - 1))
+            trace = result
+            totalStepsCount = result.steps.count
+            stepIndex = clampedIdx
+            currentStep = result.steps[clampedIdx]
+            statusBanner = result.steps[clampedIdx].message
+        }
+    }
+    #endif
+
     var emittedLines: [EmittedCodeLine] {
         CodeInterpreter.emitCode(
             workspace: workspace,

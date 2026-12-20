@@ -9,6 +9,9 @@ final class AppStore: ObservableObject {
     }
 
     private let storageKey = "CodePlanet.playerProfile.v1"
+    #if DEBUG
+    private var suppressPersistence = false
+    #endif
 
     init() {
         if let data = UserDefaults.standard.data(forKey: "CodePlanet.playerProfile.v1"),
@@ -21,6 +24,42 @@ final class AppStore: ObservableObject {
         refreshDailyStreakIfNeeded()
     }
 
+    #if DEBUG
+    func applyScreenshotDemoProfile() {
+        suppressPersistence = true
+        var demo = PlayerProfile()
+        demo.hasCompletedOnboarding = true
+        demo.nickname = "Leo"
+        demo.language = .en
+        demo.selectedGrade = .grade1
+        demo.xp = 420
+        demo.coins = 260
+        demo.batteries = 4
+        demo.hearts = 5
+        demo.streakDays = 7
+        demo.lastActiveDateKey = Self.todayKey()
+        demo.levelStars = [
+            "g1_u1_s1": 3,
+            "g1_u1_s2": 3,
+            "g1_u1_s3": 3,
+            "g1_u2_s1": 2,
+            "g2_u1_s1": 3,
+            "g5_u1_s1": 3
+        ]
+        demo.ownedAccessories = [.noneHead, .noneNeck, .geekGlasses, .pixelScarf, .laserCape]
+        demo.equippedHead = .geekGlasses
+        demo.equippedNeck = .laserCape
+        demo.completedAILabIds = ["ai_recycle"]
+        demo.totalCodeRuns = 42
+        demo.totalBlocksExecuted = 218
+        demo.dailyGoalLevels = 2
+        demo.activityHistory = [
+            DailyActivityRecord(dateKey: Self.todayKey(), levelsCleared: 2, blocksRun: 28)
+        ]
+        self.profile = demo
+    }
+    #endif
+
     var lang: AppLanguage {
         .en
     }
@@ -30,6 +69,9 @@ final class AppStore: ObservableObject {
     }
 
     func save() {
+        #if DEBUG
+        if suppressPersistence { return }
+        #endif
         if let data = try? JSONEncoder().encode(profile) {
             UserDefaults.standard.set(data, forKey: storageKey)
         }

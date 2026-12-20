@@ -3,6 +3,7 @@ import SwiftUI
 /// Interactive 2026 Elementary AI Literacy Lab: label data, visualize the learned 2D decision boundary, and test Bit on unseen items!
 struct AILabView: View {
     @ObservedObject var store: AppStore
+    var prefillDemo: Bool = false
     @Environment(\.dismiss) private var dismiss
 
     @State private var selectedScenarioIdx: Int = 0
@@ -129,6 +130,29 @@ struct AILabView: View {
                     }
                 }
             }
+            #if DEBUG
+            .onAppear {
+                if prefillDemo && userLabels.isEmpty {
+                    var labels: [String: Int] = [:]
+                    for item in scenario.trainingPool {
+                        labels[item.id] = item.trueClass
+                    }
+                    userLabels = labels
+                    if let c0 = centroid0, let c1 = centroid1 {
+                        var preds: [String: Int] = [:]
+                        var hits = 0
+                        for item in scenario.testSet {
+                            let p = predictPoint(x: item.featureX, y: item.featureY, c0: c0, c1: c1)
+                            preds[item.id] = p
+                            if p == item.trueClass { hits += 1 }
+                        }
+                        testPredictions = preds
+                        accuracyPercent = Int(round(Double(hits) / Double(max(1, scenario.testSet.count)) * 100.0))
+                        hasTested = true
+                    }
+                }
+            }
+            #endif
         }
     }
 

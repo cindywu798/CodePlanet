@@ -11,6 +11,7 @@ enum SandboxMode: String, CaseIterable, Identifiable {
 /// Free Creative Coding Studio: paint your own 6x6 world, snap any blocks, run live Python/Swift, and save creations!
 struct SandboxTabView: View {
     @EnvironmentObject private var store: AppStore
+    var loadDemoTemplate: Bool = false
 
     @State private var studioMode: SandboxMode = .buildMap
     @State private var projectId: UUID = UUID()
@@ -112,6 +113,16 @@ struct SandboxTabView: View {
         .sheet(isPresented: $showSavedSheet) {
             savedProjectsSheet
         }
+        #if DEBUG
+        .onAppear {
+            if loadDemoTemplate && projectName.isEmpty {
+                let templates = LevelCatalog.sandboxTemplates(.en)
+                if templates.count > 1 {
+                    loadProject(templates[1], asNewCopy: true)
+                }
+            }
+        }
+        #endif
         .onDisappear {
             playbackTask?.cancel()
         }

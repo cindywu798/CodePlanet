@@ -21,6 +21,24 @@ struct CodingSessionView: View {
         self._vm = StateObject(wrappedValue: CodingSessionViewModel(mode: mode, store: store))
     }
 
+    #if DEBUG
+    @MainActor
+    init(
+        mode: CodeSessionMode,
+        store: AppStore,
+        demoBlocks: [CodeBlock],
+        demoEditorMode: EditorViewMode,
+        demoSteps: Int
+    ) {
+        self.mode = mode
+        self.store = store
+        self.onOpenAILab = nil
+        let viewModel = CodingSessionViewModel(mode: mode, store: store)
+        viewModel.preloadScreenshotDemo(mainBlocks: demoBlocks, editorMode: demoEditorMode, stepForwardCount: demoSteps)
+        self._vm = StateObject(wrappedValue: viewModel)
+    }
+    #endif
+
     private var lang: AppLanguage { store.lang }
     private var level: CodingLevel { vm.level }
 

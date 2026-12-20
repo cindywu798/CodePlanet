@@ -10,10 +10,16 @@ enum MainTab: Hashable {
 
 struct ContentView: View {
     @EnvironmentObject private var store: AppStore
-    @State private var selectedTab: MainTab = .map
+    @State private var selectedTab: MainTab
     @State private var activeSession: CodeSessionMode? = nil
     @State private var showAILab: Bool = false
     @State private var showSprint: Bool = false
+    private let demoSandbox: Bool
+
+    init(initialTab: MainTab = .map, demoSandbox: Bool = false) {
+        self._selectedTab = State(initialValue: initialTab)
+        self.demoSandbox = demoSandbox
+    }
 
     private var lang: AppLanguage { store.lang }
 
@@ -32,7 +38,7 @@ struct ContentView: View {
                     }
                     .tag(MainTab.map)
 
-                    SandboxTabView()
+                    SandboxTabView(loadDemoTemplate: demoSandbox)
                         .tabItem {
                             Label(lang == .zhHans ? "工坊" : "Studio", systemImage: "cube.fill")
                         }

@@ -1,0 +1,162 @@
+name: Capture App Store Simulator Screenshots
+
+on:
+  workflow_dispatch:
+
+jobs:
+  capture:
+    name: Capture Real iPhone & iPad Simulator Screenshots
+    runs-on: xcode-27
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Select latest stable Xcode
+        run: |
+          XCODE_PATH=$(python3 -c '
+          import glob, os, re
+          cands = []
+          for p in set(os.path.realpath(x) for x in glob.glob("/Applications/Xcode*.app")):
+              base = os.path.basename(p)
+              if re.search(r"beta|release[_-]?candidate|[_-]rc", base, re.I):
+                  continue
+              m = re.match(r"^Xcode_(\d+(?:\.\d+)*)\.app$", base)
+              if m:
+                  cands.append((tuple(int(n) for n in m.group(1).split(".")), p))
+          if cands:
+              print(max(cands)[1])
+          elif os.path.exists("/Applications/Xcode.app"):
+              print(os.path.realpath("/Applications/Xcode.app"))
+          ')
+          test -n "$XCODE_PATH" || { echo "No Xcode found"; exit 1; }
+          echo "Using Xcode: $XCODE_PATH"
+          sudo xcode-select -s "$XCODE_PATH/Contents/Developer"
+          xcodebuild -version
+
+      - name: Discover iPhone (6.9"/6.7") & iPad (13"/12.9") Simulators
+        id: sims
+        run: |
+          python3 - <<'PY' >> "$GITHUB_OUTPUT"
+          import json, subprocess, re
+
+          raw = subprocess.check_output(["xcrun", "simctl", "list", "devices", "available", "--json"]).decode()
+          data = json.loads(raw)
+
+          ios_devices = []
+          for runtime, devs in data.get("devices", {}).items():
+              if "iOS" not in runtime:
+                  continue
+              m = re.search(r"iOS-(\d+)-(\d+)", runtime)
+              ver = (int(m.group(1)), int(m.group(2))) if m else (0, 0)
+              for d in devs:
+                  if d.get("isAvailable"):
+                      ios_devices.append((ver, d["name"], d["udid"], runtime))
+
+          print("Available iOS simulators:", len(ios_devices), file=__import__("sys").stderr)
+          for ver, name, udid, _ in sorted(ios_devices, reverse=True)[:25]:
+              print(f"  iOS {ver[0]}.{ver[1]} | {name} | {udid}", file=__import__("sys").stderr)
+
+          def pick(patterns):
+              for pat in patterns:
+                  matches = [x for x in ios_devices if re.search(pat, x[1], re.I)]
+                  if matches:
+                      matches.sort(key=lambda x: (x[0], x[1]), reverse=True)
+                      return matches[0]
+              return None
+
+          iphone = pick([
+              r"iPhone \d+ Pro Max",
+              r"iPhone .*Pro Max",
+              r"iPhone \d+ Plus",
+              r"iPhone \d+ Pro$",
+              r"iPhone",
+          ])
+          ipad = pick([
+              r"iPad Pro 13-inch",
+              r"iPad Pro \(12\.9-inch",
+              r"iPad Air 13-inch",
+              r"iPad Pro 11-inch",
+              r"iPad",
+          ])
+          assert iphone, "No available iPhone simulator found!"
+          assert ipad, "No available iPad simulator found!"
+          print(f"Selected iPhone: {iphone[1]} ({iphone[2]})", file=__import__("sys").stderr)
+          print(f"Selected iPad:   {ipad[1]} ({ipad[2]})", file=__import__("sys").stderr)
+          print(f"iphone_udid={iphone[2]}")
+          print(f"iphone_name={iphone[1]}")
+          print(f"ipad_udid={ipad[2]}")
+          print(f"ipad_name={ipad[1]}")
+          PY
+
+      - name: Build Debug App for iOS Simulator
+        run: |
+          xcodebuild build \
+            -project CodePlanet.xcodeproj \
+            -scheme CodePlanet \
+            -configuration Debug \
+            -destination "id=${{ steps.sims.outputs.iphone_udid }}" \
+            -derivedDataPath "$RUNNER_TEMP/sim_build" \
+            CODE_SIGNING_ALLOWED=NO
+          APP_PATH=$(find "$RUNNER_TEMP/sim_build/Build/Products/Debug-iphonesimulator" -maxdepth 1 -name "*.app" | head -n 1)
+          test -d "$APP_PATH" || { echo "Built .app not found"; exit 1; }
+          echo "APP_PATH=$APP_PATH" >> "$GITHUB_ENV"
+          echo "Built simulator app: $APP_PATH"
+
+      - name: Capture 6 Showcase Screenshots on iPhone & iPad Simulators
+        run: |
+          mkdir -p "$RUNNER_TEMP/raw_screenshots/iphone" "$RUNNER_TEMP/raw_screenshots/ipad"
+          SCENES="01_map 02_blocks 03_python 04_ailab 05_studio 06_buddy"
+
+          capture_device() {
+            local LABEL="$1"
+            local UDID="$2"
+            local OUTDIR="$RUNNER_TEMP/raw_screenshots/$LABEL"
+
+            echo "=== Booting $LABEL ($UDID) ==="
+            xcrun simctl boot "$UDID" || true
+            xcrun simctl bootstatus "$UDID" -b
+            xcrun simctl ui "$UDID" appearance light || true
+            xcrun simctl status_bar "$UDID" override \
+              --time "9:41" \
+              --dataNetwork wifi \
+              --wifiMode active \
+              --wifiBars 3 \
+              --cellularMode active \
+              --cellularBars 4 \
+              --batteryState charged \
+              --batteryLevel 100 || true
+
+            xcrun simctl install "$UDID" "$APP_PATH"
+
+            # Warmup launch so first SwiftUI render settles
+            xcrun simctl launch "$UDID" com.cindy.CodePlanet -screenshotScreen 01_map
+            sleep 4
+            xcrun simctl terminate "$UDID" com.cindy.CodePlanet || true
+
+            for SCENE in $SCENES; do
+              echo "Capturing $LABEL -> $SCENE"
+              xcrun simctl terminate "$UDID" com.cindy.CodePlanet || true
+              xcrun simctl launch "$UDID" com.cindy.CodePlanet -screenshotScreen "$SCENE"
+              sleep 3
+              xcrun simctl io "$UDID" screenshot --type=png "$OUTDIR/${SCENE}.png"
+            done
+
+            xcrun simctl terminate "$UDID" com.cindy.CodePlanet || true
+            xcrun simctl shutdown "$UDID" || true
+          }
+
+          capture_device "iphone" "${{ steps.sims.outputs.iphone_udid }}"
+          capture_device "ipad" "${{ steps.sims.outputs.ipad_udid }}"
+
+          echo "=== Captured PNG dimensions ==="
+          for f in "$RUNNER_TEMP/raw_screenshots"/iphone/*.png "$RUNNER_TEMP/raw_screenshots"/ipad/*.png; do
+            sips -g pixelWidth -g pixelHeight "$f" | tr '\n' ' '
+            echo ""
+          done
+
+      - name: Upload Raw Screenshots Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: raw-screenshots
+          path: ${{ runner.temp }}/raw_screenshots
+          retention-days: 7
