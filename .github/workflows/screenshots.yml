@@ -7,7 +7,7 @@ jobs:
   capture:
     name: Capture ${{ matrix.device }} Simulator Screenshots
     runs-on: macos-15
-    timeout-minutes: 10
+    timeout-minutes: 15
     strategy:
       fail-fast: false
       matrix:
@@ -42,7 +42,7 @@ jobs:
         id: sim
         run: |
           python3 - <<'PY' >> "$GITHUB_OUTPUT"
-          import json, os, re, subprocess, sys
+          import json, re, subprocess, sys
 
           kind = "${{ matrix.device }}"
           raw = subprocess.check_output(["xcrun", "simctl", "list", "devices", "available", "--json"]).decode()
@@ -57,9 +57,6 @@ jobs:
               for d in devs:
                   if d.get("isAvailable"):
                       ios_devices.append((ver, d["name"], d["udid"], runtime))
-
-          for ver, name, udid, _ in sorted(ios_devices, reverse=True)[:20]:
-              print(f"  iOS {ver[0]}.{ver[1]} | {name} | {udid}", file=sys.stderr)
 
           if kind == "iphone":
               patterns = [r"iPhone \d+ Pro Max", r"iPhone .*Pro Max", r"iPhone \d+ Plus", r"iPhone \d+ Pro$", r"iPhone"]
@@ -107,14 +104,10 @@ jobs:
 
           echo "Booting simulator $UDID (${{ steps.sim.outputs.name }})..."
           xcrun simctl boot "$UDID" || true
-          open -g -a Simulator --args -CurrentDeviceUDID "$UDID" || true
+          run_with_timeout 240 xcrun simctl bootstatus "$UDID" || echo "bootstatus finished/timed out, continuing..."
+          sleep 3
 
-          # Wait up to 90s for simulator bootstatus (never hang forever!)
-          run_with_timeout 90 xcrun simctl bootstatus "$UDID" || echo "bootstatus returned early, continuing..."
-          sleep 5
-
-          run_with_timeout 20 xcrun simctl ui "$UDID" appearance light || true
-          run_with_timeout 20 xcrun simctl status_bar "$UDID" override \
+          run_with_timeout 30 xcrun simctl status_bar "$UDID" override \
             --time "9:41" \
             --dataNetwork wifi \
             --wifiMode active \
@@ -125,24 +118,25 @@ jobs:
             --batteryLevel 100 || true
 
           echo "Installing $APP_PATH..."
-          run_with_timeout 60 xcrun simctl install "$UDID" "$APP_PATH"
+          run_with_timeout 120 xcrun simctl install "$UDID" "$APP_PATH"
 
-          echo "Warmup launch..."
-          run_with_timeout 30 xcrun simctl launch "$UDID" com.cindy.CodePlanet -screenshotScreen 01_map
-          sleep 4
-          run_with_timeout 15 xcrun simctl terminate "$UDID" com.cindy.CodePlanet || true
-
+          FIRST=1
           for SCENE in 01_map 02_blocks 03_python 04_ailab 05_studio 06_buddy; do
             echo "=== Capturing ${{ matrix.device }} -> $SCENE ==="
-            run_with_timeout 15 xcrun simctl terminate "$UDID" com.cindy.CodePlanet || true
-            run_with_timeout 30 xcrun simctl launch "$UDID" com.cindy.CodePlanet -screenshotScreen "$SCENE"
-            sleep 3
-            run_with_timeout 30 xcrun simctl io "$UDID" screenshot --type=png "$OUTDIR/${SCENE}.png"
+            run_with_timeout 30 xcrun simctl terminate "$UDID" com.cindy.CodePlanet || true
+            run_with_timeout 120 xcrun simctl launch "$UDID" com.cindy.CodePlanet -screenshotScreen "$SCENE"
+            if [ "$FIRST" -eq 1 ]; then
+              sleep 6
+              FIRST=0
+            else
+              sleep 3
+            fi
+            run_with_timeout 60 xcrun simctl io "$UDID" screenshot --type=png "$OUTDIR/${SCENE}.png"
             sips -g pixelWidth -g pixelHeight "$OUTDIR/${SCENE}.png" | tr '\n' ' '
             echo ""
           done
 
-          run_with_timeout 15 xcrun simctl terminate "$UDID" com.cindy.CodePlanet || true
+          run_with_timeout 30 xcrun simctl terminate "$UDID" com.cindy.CodePlanet || true
           run_with_timeout 30 xcrun simctl shutdown "$UDID" || true
 
       - name: Upload Raw Screenshots Artifact
