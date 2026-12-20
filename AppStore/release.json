@@ -1,0 +1,66 @@
+{
+  "bundle_id": "com.cindy.CodePlanet",
+  "version_string": "1.0",
+  "price_usd": 0.0,
+  "configure_availability": true,
+  "exclude_eu_if_no_trader": true,
+  "attach_build": true,
+  "copyright": "2026 Cindy Wu",
+  "release_type": "AFTER_APPROVAL",
+  "content_rights_declaration": "DOES_NOT_USE_THIRD_PARTY_CONTENT",
+  "primary_category": "EDUCATION",
+  "secondary_category": "GAMES",
+  "app_info_localizations": {
+    "en-US": {
+      "name": "CodePlanet",
+      "subtitle": "Kids Coding, Python & AI",
+      "privacyPolicyUrl": "https://cindywu798.github.io/CodePlanet/privacy.html"
+    }
+  },
+  "version_localizations": {
+    "en-US": {
+      "promotionalText": "Start with visual blocks and grow into real Python, Swift & AI across 36 handcrafted coding planets — completely free, ad-free, and offline-ready!",
+      "keywords": "coding,kids,python,swift,programming,blocks,logic,STEM,AI,learn,puzzle,robot,computer science,game",
+      "supportUrl": "https://cindywu798.github.io/CodePlanet/",
+      "marketingUrl": "https://cindywu798.github.io/CodePlanet/",
+      "description": "CodePlanet turns computer science and AI thinking into a joyful, hands-on planet adventure for elementary learners (Grades 1–6) and coding beginners!\n\nGuide your friendly robot companion Bit across 6 themed coding planets — starting with simple visual direction blocks and seamlessly advancing all the way to loops, conditionals, custom functions, live Python & Swift code, and hands-on AI training.\n\n6 CODING PLANETS (36 HANDCRAFTED LEVELS)\n• Grade 1 — Icon Trail Planet: Sequences, turns, jumping over rivers, and your very first bug fix.\n• Grade 2 — Loop Magic Planet: Repeat loops, staircase patterns, switches, and laser gates.\n• Grade 3 — Logic Gate Planet: If / Else branches, smart sensors, and quantum portals.\n• Grade 4 — Function Forge Planet: Build and reuse custom F1 magic functions.\n• Grade 5 — Python Bridge Planet: Side-by-side Blocks & Live Python/Swift dual view with While loops and nested loops.\n• Grade 6 — AI Future Planet: Autonomous logic challenges and the hands-on AI Classifier Lab.\n\nREAL EXECUTABLE ENGINE & STEP DEBUGGER\n• Watch Bit animate at 1x or 2x speed, or tap Step to trace one instruction at a time.\n• Switch anytime between Blocks, Split View, and Real Code (Python or Swift) with live line-by-line highlighting.\n\nCREATIVE CODING STUDIO\n• Paint your own 6x6 puzzle worlds with walls, rivers, gems, switches, laser gates, and portals.\n• Unlock all 10 block types, load starter templates, save up to 12 custom worlds locally, and copy generated Python or Swift code.\n\nCODING ARENA & AI CLASSIFIER LAB\n• AI Classifier Lab: Label real-world training examples across 3 scenarios, visualize Bit's live 2D decision boundary, and test unseen items to discover why clean training data matters.\n• Debug Camp: Spot and fix bugs in 6 pre-built programs to recover hearts.\n• Daily Challenge & 60-Second CS Concept Sprint: Quick brain-boosters for algorithms, binary, Python, and AI literacy.\n\nEVOLVE YOUR ROBOT BUDDY BIT\n• Earn XP, stars, coins, and energy batteries to evolve Bit across 5 stages and unlock 6 fun accessories.\n\nSAFE, FREE & OFFLINE-READY\n• 100% free with no ads, no in-app purchases, no accounts or sign-in, and zero data collection.\n• Works completely offline on iPhone and iPad."
+    }
+  },
+  "age_rating": {
+    "advertising": false,
+    "alcoholTobaccoOrDrugUseOrReferences": "NONE",
+    "contests": "NONE",
+    "datingAndRelationships": false,
+    "gambling": false,
+    "gamblingSimulated": "NONE",
+    "gunsOrOtherWeapons": "NONE",
+    "healthOrWellnessTopics": false,
+    "kidsAgeBand": null,
+    "lootBox": false,
+    "medicalOrTreatmentInformation": "NONE",
+    "messagingAndChat": false,
+    "parentalControls": false,
+    "profanityOrCrudeHumor": "NONE",
+    "ageAssurance": false,
+    "sexualContentGraphicAndNudity": "NONE",
+    "sexualContentOrNudity": "NONE",
+    "sharedLocation": false,
+    "socialMedia": false,
+    "socialMediaAgeRestricted": false,
+    "horrorOrFearThemes": "NONE",
+    "matureOrSuggestiveThemes": "NONE",
+    "unrestrictedWebAccess": false,
+    "userGeneratedContent": false,
+    "violenceCartoonOrFantasy": "NONE",
+    "violenceRealisticProlongedGraphicOrSadistic": "NONE",
+    "violenceRealistic": "NONE",
+    "ageRatingOverrideV2": "NONE",
+    "koreaAgeRatingOverride": "NONE"
+  },
+  "review_detail": {
+    "demoAccountRequired": false,
+    "demoAccountName": null,
+    "demoAccountPassword": null,
+    "notes": "Hello App Review Team,\n\nThank you for reviewing CodePlanet (v1.0). No account, login, or external server is required — all features run 100% offline.\n\nQuick walkthrough of main features:\n1. Onboarding: Optionally enter a nickname, pick any starting grade (Grades 1–6), and tap 'Start Grade 1 Adventure'.\n2. Learn Tab: Switch freely between all 6 coding planets via the top-left Grade pill. Tap any unlocked stage to open the visual block coding editor, snap blocks, switch between Blocks / Split / Code (Python or Swift), and tap 'Run Code' or 'Step'.\n3. Studio Tab: Paint a custom 6x6 world (or tap a Starter Template), switch to '2. Code & Play', snap blocks, run your creation, or copy the generated Python/Swift code.\n4. Arena Tab: Try today's Daily Challenge, Debug Camp (fix pre-built buggy programs), the interactive AI Classifier Lab (label items to train a live 2D nearest-centroid classifier and test unseen items), and the 60-Second CS Concept Sprint.\n5. Bit & Profile Tabs: Feed Energy Batteries to evolve Bit, equip unlocked accessories, view 7-day coding activity and 12 achievement badges, or adjust sound/haptics.\n\nPrivacy & Compliance:\n- Built purely with native Apple frameworks (SwiftUI, AVFoundation, UIKit).\n- Zero third-party SDKs, zero ads, zero tracking, zero in-app purchases, and zero outbound web links inside the app.\n- All progress is stored locally on-device in UserDefaults."
+  }
+}

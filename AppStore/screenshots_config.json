@@ -1,0 +1,76 @@
+{
+  "scenes": [
+    {
+      "key": "01_map",
+      "badge": "Grades 1-6 Adventure",
+      "title_lines": [
+        "36 Coding Puzzles",
+        "Across 6 Planets"
+      ],
+      "subtitle": "From first sequences to Python & AI",
+      "bg_top": "#16A34A",
+      "bg_bottom": "#0D9488",
+      "accent": "#86EFAC"
+    },
+    {
+      "key": "02_blocks",
+      "badge": "Visual Block Coding",
+      "title_lines": [
+        "Snap Blocks & Watch",
+        "Bit Run Live"
+      ],
+      "subtitle": "Loops, sensors, functions & step debugger",
+      "bg_top": "#F97316",
+      "bg_bottom": "#EA580C",
+      "accent": "#FDE68A"
+    },
+    {
+      "key": "03_python",
+      "badge": "Blocks to Real Code",
+      "title_lines": [
+        "Live Python & Swift",
+        "Side-by-Side"
+      ],
+      "subtitle": "Every block syncs to highlighted code",
+      "bg_top": "#7C3AED",
+      "bg_bottom": "#4F46E5",
+      "accent": "#C4B5FD"
+    },
+    {
+      "key": "04_ailab",
+      "badge": "Hands-On AI Literacy",
+      "title_lines": [
+        "Train Your Own",
+        "AI Classifier"
+      ],
+      "subtitle": "Label data & explore decision boundaries",
+      "bg_top": "#0284C7",
+      "bg_bottom": "#1D4ED8",
+      "accent": "#7DD3FC"
+    },
+    {
+      "key": "05_studio",
+      "badge": "Creative Studio",
+      "title_lines": [
+        "Design & Code",
+        "Your Own Worlds"
+      ],
+      "subtitle": "Paint 6x6 mazes and export Python code",
+      "bg_top": "#2563EB",
+      "bg_bottom": "#1E40AF",
+      "accent": "#93C5FD"
+    },
+    {
+      "key": "06_buddy",
+      "badge": "Robot Companion",
+      "title_lines": [
+        "Evolve & Customize",
+        "Your Buddy Bit"
+      ],
+      "subtitle": "Earn stars, unlock gear & build streaks",
+      "bg_top": "#DB2777",
+      "bg_bottom": "#9333EA",
+      "accent": "#F9A8D4"
+    }
+  ]
+}
