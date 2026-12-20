@@ -5,8 +5,13 @@ on:
 
 jobs:
   capture:
-    name: Capture Real iPhone & iPad Simulator Screenshots
-    runs-on: xcode-27
+    name: Capture ${{ matrix.device }} Simulator Screenshots
+    runs-on: macos-15
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        device: [iphone, ipad]
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -33,12 +38,13 @@ jobs:
           sudo xcode-select -s "$XCODE_PATH/Contents/Developer"
           xcodebuild -version
 
-      - name: Discover iPhone (6.9"/6.7") & iPad (13"/12.9") Simulators
-        id: sims
+      - name: Discover ${{ matrix.device }} Simulator
+        id: sim
         run: |
           python3 - <<'PY' >> "$GITHUB_OUTPUT"
-          import json, subprocess, re
+          import json, os, re, subprocess, sys
 
+          kind = "${{ matrix.device }}"
           raw = subprocess.check_output(["xcrun", "simctl", "list", "devices", "available", "--json"]).decode()
           data = json.loads(raw)
 
@@ -52,49 +58,34 @@ jobs:
                   if d.get("isAvailable"):
                       ios_devices.append((ver, d["name"], d["udid"], runtime))
 
-          print("Available iOS simulators:", len(ios_devices), file=__import__("sys").stderr)
-          for ver, name, udid, _ in sorted(ios_devices, reverse=True)[:25]:
-              print(f"  iOS {ver[0]}.{ver[1]} | {name} | {udid}", file=__import__("sys").stderr)
+          for ver, name, udid, _ in sorted(ios_devices, reverse=True)[:20]:
+              print(f"  iOS {ver[0]}.{ver[1]} | {name} | {udid}", file=sys.stderr)
 
-          def pick(patterns):
-              for pat in patterns:
-                  matches = [x for x in ios_devices if re.search(pat, x[1], re.I)]
-                  if matches:
-                      matches.sort(key=lambda x: (x[0], x[1]), reverse=True)
-                      return matches[0]
-              return None
+          if kind == "iphone":
+              patterns = [r"iPhone \d+ Pro Max", r"iPhone .*Pro Max", r"iPhone \d+ Plus", r"iPhone \d+ Pro$", r"iPhone"]
+          else:
+              patterns = [r"iPad Pro 13-inch", r"iPad Pro \(12\.9-inch", r"iPad Air 13-inch", r"iPad Pro 11-inch", r"iPad"]
 
-          iphone = pick([
-              r"iPhone \d+ Pro Max",
-              r"iPhone .*Pro Max",
-              r"iPhone \d+ Plus",
-              r"iPhone \d+ Pro$",
-              r"iPhone",
-          ])
-          ipad = pick([
-              r"iPad Pro 13-inch",
-              r"iPad Pro \(12\.9-inch",
-              r"iPad Air 13-inch",
-              r"iPad Pro 11-inch",
-              r"iPad",
-          ])
-          assert iphone, "No available iPhone simulator found!"
-          assert ipad, "No available iPad simulator found!"
-          print(f"Selected iPhone: {iphone[1]} ({iphone[2]})", file=__import__("sys").stderr)
-          print(f"Selected iPad:   {ipad[1]} ({ipad[2]})", file=__import__("sys").stderr)
-          print(f"iphone_udid={iphone[2]}")
-          print(f"iphone_name={iphone[1]}")
-          print(f"ipad_udid={ipad[2]}")
-          print(f"ipad_name={ipad[1]}")
+          chosen = None
+          for pat in patterns:
+              matches = [x for x in ios_devices if re.search(pat, x[1], re.I)]
+              if matches:
+                  matches.sort(key=lambda x: (x[0], x[1]), reverse=True)
+                  chosen = matches[0]
+                  break
+          assert chosen, f"No available {kind} simulator found!"
+          print(f"Selected {kind}: {chosen[1]} ({chosen[2]})", file=sys.stderr)
+          print(f"udid={chosen[2]}")
+          print(f"name={chosen[1]}")
           PY
 
-      - name: Build Debug App for iOS Simulator
+      - name: Build Debug App for Simulator
         run: |
           xcodebuild build \
             -project CodePlanet.xcodeproj \
             -scheme CodePlanet \
             -configuration Debug \
-            -destination "id=${{ steps.sims.outputs.iphone_udid }}" \
+            -destination "id=${{ steps.sim.outputs.udid }}" \
             -derivedDataPath "$RUNNER_TEMP/sim_build" \
             CODE_SIGNING_ALLOWED=NO
           APP_PATH=$(find "$RUNNER_TEMP/sim_build/Build/Products/Debug-iphonesimulator" -maxdepth 1 -name "*.app" | head -n 1)
@@ -102,61 +93,61 @@ jobs:
           echo "APP_PATH=$APP_PATH" >> "$GITHUB_ENV"
           echo "Built simulator app: $APP_PATH"
 
-      - name: Capture 6 Showcase Screenshots on iPhone & iPad Simulators
+      - name: Boot Simulator & Capture 6 Native Screenshots
         run: |
-          mkdir -p "$RUNNER_TEMP/raw_screenshots/iphone" "$RUNNER_TEMP/raw_screenshots/ipad"
-          SCENES="01_map 02_blocks 03_python 04_ailab 05_studio 06_buddy"
+          set -euo pipefail
+          UDID="${{ steps.sim.outputs.udid }}"
+          OUTDIR="$RUNNER_TEMP/raw_${{ matrix.device }}"
+          mkdir -p "$OUTDIR"
 
-          capture_device() {
-            local LABEL="$1"
-            local UDID="$2"
-            local OUTDIR="$RUNNER_TEMP/raw_screenshots/$LABEL"
-
-            echo "=== Booting $LABEL ($UDID) ==="
-            xcrun simctl boot "$UDID" || true
-            xcrun simctl bootstatus "$UDID" -b
-            xcrun simctl ui "$UDID" appearance light || true
-            xcrun simctl status_bar "$UDID" override \
-              --time "9:41" \
-              --dataNetwork wifi \
-              --wifiMode active \
-              --wifiBars 3 \
-              --cellularMode active \
-              --cellularBars 4 \
-              --batteryState charged \
-              --batteryLevel 100 || true
-
-            xcrun simctl install "$UDID" "$APP_PATH"
-
-            # Warmup launch so first SwiftUI render settles
-            xcrun simctl launch "$UDID" com.cindy.CodePlanet -screenshotScreen 01_map
-            sleep 4
-            xcrun simctl terminate "$UDID" com.cindy.CodePlanet || true
-
-            for SCENE in $SCENES; do
-              echo "Capturing $LABEL -> $SCENE"
-              xcrun simctl terminate "$UDID" com.cindy.CodePlanet || true
-              xcrun simctl launch "$UDID" com.cindy.CodePlanet -screenshotScreen "$SCENE"
-              sleep 3
-              xcrun simctl io "$UDID" screenshot --type=png "$OUTDIR/${SCENE}.png"
-            done
-
-            xcrun simctl terminate "$UDID" com.cindy.CodePlanet || true
-            xcrun simctl shutdown "$UDID" || true
+          run_with_timeout() {
+            local secs="$1"; shift
+            perl -e 'alarm shift; exec @ARGV' "$secs" "$@"
           }
 
-          capture_device "iphone" "${{ steps.sims.outputs.iphone_udid }}"
-          capture_device "ipad" "${{ steps.sims.outputs.ipad_udid }}"
+          echo "Booting simulator $UDID (${{ steps.sim.outputs.name }})..."
+          xcrun simctl boot "$UDID" || true
+          open -g -a Simulator --args -CurrentDeviceUDID "$UDID" || true
 
-          echo "=== Captured PNG dimensions ==="
-          for f in "$RUNNER_TEMP/raw_screenshots"/iphone/*.png "$RUNNER_TEMP/raw_screenshots"/ipad/*.png; do
-            sips -g pixelWidth -g pixelHeight "$f" | tr '\n' ' '
+          # Wait up to 90s for simulator bootstatus (never hang forever!)
+          run_with_timeout 90 xcrun simctl bootstatus "$UDID" || echo "bootstatus returned early, continuing..."
+          sleep 5
+
+          run_with_timeout 20 xcrun simctl ui "$UDID" appearance light || true
+          run_with_timeout 20 xcrun simctl status_bar "$UDID" override \
+            --time "9:41" \
+            --dataNetwork wifi \
+            --wifiMode active \
+            --wifiBars 3 \
+            --cellularMode active \
+            --cellularBars 4 \
+            --batteryState charged \
+            --batteryLevel 100 || true
+
+          echo "Installing $APP_PATH..."
+          run_with_timeout 60 xcrun simctl install "$UDID" "$APP_PATH"
+
+          echo "Warmup launch..."
+          run_with_timeout 30 xcrun simctl launch "$UDID" com.cindy.CodePlanet -screenshotScreen 01_map
+          sleep 4
+          run_with_timeout 15 xcrun simctl terminate "$UDID" com.cindy.CodePlanet || true
+
+          for SCENE in 01_map 02_blocks 03_python 04_ailab 05_studio 06_buddy; do
+            echo "=== Capturing ${{ matrix.device }} -> $SCENE ==="
+            run_with_timeout 15 xcrun simctl terminate "$UDID" com.cindy.CodePlanet || true
+            run_with_timeout 30 xcrun simctl launch "$UDID" com.cindy.CodePlanet -screenshotScreen "$SCENE"
+            sleep 3
+            run_with_timeout 30 xcrun simctl io "$UDID" screenshot --type=png "$OUTDIR/${SCENE}.png"
+            sips -g pixelWidth -g pixelHeight "$OUTDIR/${SCENE}.png" | tr '\n' ' '
             echo ""
           done
+
+          run_with_timeout 15 xcrun simctl terminate "$UDID" com.cindy.CodePlanet || true
+          run_with_timeout 30 xcrun simctl shutdown "$UDID" || true
 
       - name: Upload Raw Screenshots Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: raw-screenshots
-          path: ${{ runner.temp }}/raw_screenshots
+          name: raw-screenshots-${{ matrix.device }}
+          path: ${{ runner.temp }}/raw_${{ matrix.device }}
           retention-days: 7
