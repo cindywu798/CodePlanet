@@ -6,6 +6,11 @@ on:
     paths-ignore:
       - 'README.md'
       - 'WebPreview/**'
+      - 'docs/**'
+      - '.github/workflows/screenshots.yml'
+      - 'scripts/frame_screenshots.py'
+      - 'scripts/asc_release.py'
+      - 'AppStore/**'
   workflow_dispatch:
 
 concurrency:
