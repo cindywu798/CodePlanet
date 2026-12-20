@@ -108,35 +108,37 @@ def frame_one(raw_path: Path, out_path: Path, target_size: tuple[int, int], meta
     glow = glow.filter(ImageFilter.GaussianBlur(radius=int(W * 0.06)))
     bg = Image.alpha_composite(bg, glow)
 
-    draw = ImageDraw.Draw(bg)
+    # Render header badge, headline, and subtitle on an RGBA overlay for true alpha blending
+    header_layer = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+    draw = ImageDraw.Draw(header_layer)
 
     # Typography sizing scaled to iPhone vs iPad aspect ratio
     if is_ipad:
-        badge_font = load_font(38, bold=True)
-        title_font = load_font(86, bold=True)
-        sub_font = load_font(44, bold=False)
-        top_y = 92
-        line_gap = 18
-        sub_gap = 24
+        badge_font = load_font(36, bold=True)
+        title_font = load_font(84, bold=True)
+        sub_font = load_font(42, bold=False)
+        top_y = 84
+        line_gap = 20
+        sub_gap = 32
         bezel_pad = 26
         screen_radius = 44
         bezel_radius = 64
         device_w_ratio = 0.78
-        header_bottom_pad = 58
+        header_bottom_pad = 54
     else:
-        badge_font = load_font(34, bold=True)
-        title_font = load_font(84, bold=True)
-        sub_font = load_font(40, bold=False)
-        top_y = 110
-        line_gap = 18
-        sub_gap = 26
+        badge_font = load_font(32, bold=True)
+        title_font = load_font(82, bold=True)
+        sub_font = load_font(39, bold=False)
+        top_y = 104
+        line_gap = 20
+        sub_gap = 34
         bezel_pad = 24
         screen_radius = 86
         bezel_radius = 108
         device_w_ratio = 0.80
-        header_bottom_pad = 66
+        header_bottom_pad = 62
 
-    # Top pill badge
+    # Top glass pill badge
     badge_text = meta["badge"].upper()
     bb = draw.textbbox((0, 0), badge_text, font=badge_font)
     bw = bb[2] - bb[0]
@@ -149,8 +151,8 @@ def frame_one(raw_path: Path, out_path: Path, target_size: tuple[int, int], meta
     draw.rounded_rectangle(
         [pill_x, top_y, pill_x + pill_w, top_y + pill_h],
         radius=pill_h // 2,
-        fill=(255, 255, 255, 52),
-        outline=(255, 255, 255, 130),
+        fill=(255, 255, 255, 48),
+        outline=(255, 255, 255, 135),
         width=3,
     )
     draw.text(
@@ -170,8 +172,10 @@ def frame_one(raw_path: Path, out_path: Path, target_size: tuple[int, int], meta
     # Subtitle
     if meta.get("subtitle"):
         cur_y += (sub_gap - line_gap)
-        h_sub = draw_centered_text(draw, meta["subtitle"], cur_y, W, sub_font, (255, 255, 255, 232), shadow=False)
+        h_sub = draw_centered_text(draw, meta["subtitle"], cur_y, W, sub_font, (255, 255, 255, 235), shadow=False)
         cur_y += h_sub
+
+    bg = Image.alpha_composite(bg, header_layer)
 
     # Compute device mockup geometry
     raw = Image.open(raw_path).convert("RGB")
